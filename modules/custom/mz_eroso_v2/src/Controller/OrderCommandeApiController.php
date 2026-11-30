@@ -119,6 +119,59 @@ class OrderCommandeApiController extends ControllerBase {
   }
 
   /**
+   * Statistiques des commandes correspondant aux filtres de la liste.
+   *
+   * Réponse : { "total": int, "revenue": float, "by_status": { status: int } }
+   * Le revenu exclut les commandes annulées.
+   */
+  public function stats(Request $request) {
+    try {
+      $query_params = $request->query->all();
+      $filters = isset($query_params['filters']) && is_array($query_params['filters']) ? $query_params['filters'] : [];
+      $status = isset($filters['field_status_commande']['val']) ? trim((string) $filters['field_status_commande']['val']) : '';
+      $search = trim((string) $request->query->get('search', ''));
+
+      $date_from = $this->normalizeDateParam($request->query->get('date_from'));
+      $date_to = $this->normalizeDateParam($request->query->get('date_to'));
+      $created_min = $date_from ? $this->dayStartTimestamp($date_from) : NULL;
+      $created_max = $date_to ? $this->dayEndTimestamp($date_to) : NULL;
+      if ($created_min !== NULL && $created_max !== NULL && $created_min > $created_max) {
+        [$created_min, $created_max] = [$created_max, $created_min];
+      }
+
+      $query = \Drupal::entityQuery('node')->accessCheck(FALSE);
+      $this->applyListConditions($query, $status, $search, $created_min, $created_max);
+      $nids = array_values($query->execute());
+
+      $by_status = [];
+      $revenue = 0.0;
+      $storage = \Drupal::entityTypeManager()->getStorage('node');
+      foreach (array_chunk($nids, 200) as $chunk) {
+        foreach ($storage->loadMultiple($chunk) as $node) {
+          $node_status = $node->hasField('field_status_commande')
+            ? (string) ($node->get('field_status_commande')->value ?? '')
+            : '';
+          $by_status[$node_status] = ($by_status[$node_status] ?? 0) + 1;
+          if ($node_status !== 'annuler' && $node->hasField('field_total')) {
+            $revenue += (float) ($node->get('field_total')->value ?? 0);
+          }
+        }
+        $storage->resetCache($chunk);
+      }
+
+      return new JsonResponse([
+        'total' => count($nids),
+        'revenue' => $revenue,
+        'by_status' => $by_status,
+      ]);
+    }
+    catch (\Exception $e) {
+      \Drupal::logger('mz_eroso_v2')->error('order_commande stats: @msg', ['@msg' => $e->getMessage()]);
+      return new JsonResponse(['message' => 'Erreur statistiques commandes', 'status' => 'error'], 500);
+    }
+  }
+
+  /**
    * Conditions EntityQuery pour le bundle order_commande.
    */
   private function applyListConditions($query, $status, $search, $created_min = NULL, $created_max = NULL) {

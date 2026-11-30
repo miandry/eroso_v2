@@ -265,6 +265,14 @@ export function getOrderLocalList(parameters = null) {
   return api.get(path);
 }
 
+export function getOrderCommandeStats(parameters = null) {
+  let path = 'api_solutions/api/v2/mz_eroso/order_commande/stats';
+  if (parameters) {
+    path += `?${parameters}`;
+  }
+  return api.get(path);
+}
+
 export function getOrderLocalStats(parameters = null) {
   let path = 'api_solutions/api/v2/mz_eroso/order_local/stats';
   if (parameters) {

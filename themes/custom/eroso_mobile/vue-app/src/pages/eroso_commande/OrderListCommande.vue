@@ -75,6 +75,44 @@
         </div>
       </div>
 
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-gray-500 uppercase">Total</span>
+            <i class="ri-shopping-bag-line text-indigo-600 text-lg"></i>
+          </div>
+          <div class="text-2xl font-black text-gray-900">{{ summary.total }}</div>
+          <div class="text-xs text-gray-500 mt-1">Commandes</div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-orange-500 uppercase">{{ statusLabel('en_livraison') }}</span>
+            <i class="ri-truck-line text-orange-600 text-lg"></i>
+          </div>
+          <div class="text-2xl font-black text-orange-600">{{ statusCount('en_livraison') }}</div>
+          <div class="text-xs text-gray-500 mt-1">En cours</div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-green-500 uppercase">{{ statusLabel('payer_recue') }}</span>
+            <i class="ri-checkbox-circle-line text-green-600 text-lg"></i>
+          </div>
+          <div class="text-2xl font-black text-green-600">{{ statusCount('payer_recue') }}</div>
+          <div class="text-xs text-gray-500 mt-1">Payées</div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-indigo-500 uppercase">Revenu</span>
+            <i class="ri-money-dollar-circle-line text-indigo-600 text-lg"></i>
+          </div>
+          <div class="text-xl font-black text-indigo-600">{{ formatPrice(summary.revenue) }}</div>
+          <div class="text-xs text-gray-500 mt-1">Ar</div>
+        </div>
+      </div>
+
       <div v-if="listError" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
         Impossible de charger les commandes. Réessayez.
       </div>
@@ -170,7 +208,7 @@ import { ref, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUIStore } from '../../stores/useUIStore';
 // Données via mz_eroso_v2 GET …/mz_eroso/order_commande/list (voir OrderCommandeApiController).
-import { getOrderCommandeList } from '../../services/api';
+import { getOrderCommandeList, getOrderCommandeStats } from '../../services/api';
 import {
   normalizeOrderRow,
   statusLabel,
@@ -195,6 +233,7 @@ const statusFilters = [
 ];
 
 const orders = ref([]);
+const summary = ref({ total: 0, revenue: 0, by_status: {} });
 const loading = ref(false);
 const listError = ref(null);
 const hasMore = ref(true);
@@ -235,10 +274,29 @@ function clearDates() {
   dateTo.value = '';
 }
 
+function statusCount(status) {
+  return summary.value.by_status?.[status] || 0;
+}
+
+async function loadStats() {
+  try {
+    const res = await getOrderCommandeStats(buildListParams());
+    const data = res.data || {};
+    summary.value = {
+      total: Number(data.total) || 0,
+      revenue: Number(data.revenue) || 0,
+      by_status: data.by_status && typeof data.by_status === 'object' ? data.by_status : {},
+    };
+  } catch (e) {
+    console.error('order_commande stats:', e);
+  }
+}
+
 async function loadOrders(append = false) {
   if (!append) {
     currentPage.value = 0;
     hasMore.value = true;
+    loadStats();
   }
   if (!hasMore.value && append) return;
 

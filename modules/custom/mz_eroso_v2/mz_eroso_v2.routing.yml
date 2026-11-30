@@ -118,6 +118,14 @@ mz_eroso_v2.api.order_commande.list:
     _permission: 'access content'
   methods: [GET]
 
+mz_eroso_v2.api.order_commande.stats:
+  path: '/api_solutions/api/v2/mz_eroso/order_commande/stats'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\OrderCommandeApiController::stats'
+  requirements:
+    _permission: 'access content'
+  methods: [GET]
+
 # Même handler que les autres appels axios (getLists, getOrderLocalList).
 mz_eroso_v2.api.order_commande.list_api_solutions:
   path: '/api_solutions/api/v2/mz_eroso/order_commande/list'
