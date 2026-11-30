@@ -411,7 +411,7 @@ export function getAiSettings() {
   return api.get(path);
 }
 
-/** Enregistre le fournisseur IA actif : gemini | claude | chatgpt (admin). */
+/** Enregistre le fournisseur IA actif : gemini | claude | chatgpt | groq. */
 export function saveAiSettings(aiProvider) {
   return api.post(AI_SETTINGS_PATH, {
     ai_provider: aiProvider,

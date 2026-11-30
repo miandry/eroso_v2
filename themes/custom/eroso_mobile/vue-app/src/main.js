@@ -45,7 +45,7 @@ const routes = [
   { path: '/statistics', component: StatisticsPage, meta: spaceBoutique },
   { path: '/commandes', component: CommandesPage, meta: spaceBoutique },
   { path: '/commandes/en-livraison', component: OrderLocalLivraisonPage, meta: spaceBoutique },
-  { path: '/settings', component: AiSettingsPage, meta: { requiresAdmin: true } },
+  { path: '/settings', component: AiSettingsPage },
   { path: '/sur-commande/products', component: ProductListCommande, meta: spaceSurCommande },
   { path: '/sur-commande/caisse', component: CaisseCommandePage, meta: spaceSurCommande },
   { path: '/sur-commande/orders', component: OrderListCommande, meta: spaceSurCommande },

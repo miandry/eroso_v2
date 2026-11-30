@@ -7,7 +7,7 @@ use GuzzleHttp\ClientInterface;
 use Psr\Log\LoggerInterface;
 
 /**
- * Délègue aux clients Gemini, Claude ou ChatGPT selon la configuration.
+ * Délègue aux clients Gemini, Claude, ChatGPT ou Groq selon la configuration.
  */
 class SwitchableAiVisionClient implements AiVisionClientInterface {
 
@@ -16,6 +16,7 @@ class SwitchableAiVisionClient implements AiVisionClientInterface {
     protected GeminiApiClient $geminiClient,
     protected ClaudeApiClient $claudeClient,
     protected ChatGptApiClient $chatGptClient,
+    protected GroqApiClient $groqClient,
   ) {}
 
   public function getProviderId(): string {
@@ -34,6 +35,7 @@ class SwitchableAiVisionClient implements AiVisionClientInterface {
     return match ($this->getProviderId()) {
       AiProviderSettings::PROVIDER_CLAUDE => $this->claudeClient,
       AiProviderSettings::PROVIDER_CHATGPT => $this->chatGptClient,
+      AiProviderSettings::PROVIDER_GROQ => $this->groqClient,
       default => $this->geminiClient,
     };
   }

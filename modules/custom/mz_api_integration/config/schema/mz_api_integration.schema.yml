@@ -4,7 +4,7 @@ mz_api_integration.settings:
   mapping:
     ai_provider:
       type: string
-      label: 'Active AI provider (gemini, claude, chatgpt)'
+      label: 'Active AI provider (gemini, claude, chatgpt, groq)'
     max_tokens:
       type: integer
       label: 'Max tokens'
@@ -20,6 +20,9 @@ mz_api_integration.settings:
     min_text_match_score:
       type: integer
       label: 'Minimum text match score for field_search_image search'
+    relative_match_ratio:
+      type: float
+      label: 'Keep only results scoring at least this ratio of the best result (0-1)'
     providers:
       type: mapping
       label: 'AI provider settings'
@@ -41,6 +44,13 @@ mz_api_integration.settings:
             anthropic_version:
               type: string
         chatgpt:
+          type: mapping
+          mapping:
+            api_key:
+              type: string
+            model:
+              type: string
+        groq:
           type: mapping
           mapping:
             api_key:

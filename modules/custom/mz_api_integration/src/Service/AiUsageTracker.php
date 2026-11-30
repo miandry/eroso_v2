@@ -17,6 +17,8 @@ class AiUsageTracker {
    * @var array<string, array{0: float, 1: float}>
    */
   private const MODEL_RATES = [
+    'meta-llama/' => [0.0, 0.0],
+    'qwen/' => [0.0, 0.0],
     'claude-opus-4' => [15.0, 75.0],
     'claude-sonnet-4' => [3.0, 15.0],
     'claude-haiku' => [0.8, 4.0],
@@ -106,7 +108,7 @@ class AiUsageTracker {
         (int) ($body['usageMetadata']['promptTokenCount'] ?? 0),
         (int) (($body['usageMetadata']['candidatesTokenCount'] ?? 0) + ($body['usageMetadata']['thoughtsTokenCount'] ?? 0)),
       ],
-      AiProviderSettings::PROVIDER_CHATGPT => [
+      AiProviderSettings::PROVIDER_CHATGPT, AiProviderSettings::PROVIDER_GROQ => [
         (int) ($body['usage']['prompt_tokens'] ?? 0),
         (int) ($body['usage']['completion_tokens'] ?? 0),
       ],

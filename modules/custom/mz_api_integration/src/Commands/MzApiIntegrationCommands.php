@@ -51,6 +51,8 @@ class MzApiIntegrationCommands extends DrushCommands {
     'include-unpublished' => FALSE,
     'bundle' => 'product',
   ]): int {
+    $force = !empty($options['force']);
+    $max_consecutive_failures = max(0, (int) ($options['max-failures'] ?? 0));
     $dry_run = (bool) $options['dry-run'];
     $limit = max(0, (int) $options['limit']);
     $offset = max(0, (int) $options['offset']);
@@ -67,7 +69,7 @@ class MzApiIntegrationCommands extends DrushCommands {
       $this->io()->writeln("Traitement du produit nid=$single_nid…");
     }
     else {
-      $nids = $this->loadEligibleProductNids($include_unpublished, $bundle);
+      $nids = $this->loadEligibleProductNids($include_unpublished, $bundle, $force);
       $total_eligible = count($nids);
       if ($offset > 0) {
         $nids = array_slice($nids, $offset);
@@ -96,9 +98,21 @@ class MzApiIntegrationCommands extends DrushCommands {
     $no_image = 0;
     $already_filled = 0;
     $processed = 0;
+    $consecutive_failures = 0;
+    $failures_seen = 0;
     $total = count($nids);
 
     foreach ($nids as $index => $nid) {
+      $consecutive_failures += $failed - $failures_seen;
+      $failures_seen = $failed;
+      if ($max_consecutive_failures > 0 && $consecutive_failures >= $max_consecutive_failures) {
+        $this->io()->error(sprintf(
+          'Arrêt après %d échecs IA consécutifs (fournisseur indisponible ?). Reprendre avec --offset=%d.',
+          $consecutive_failures,
+          $offset + $processed - $consecutive_failures
+        ));
+        break;
+      }
       $processed++;
       /** @var \Drupal\node\NodeInterface|null $node */
       $node = $storage->load($nid);
@@ -114,7 +128,7 @@ class MzApiIntegrationCommands extends DrushCommands {
         continue;
       }
 
-      if ($single_nid === 0 && !$this->isSearchImageEmpty($node)) {
+      if ($single_nid === 0 && !$force && !$this->isSearchImageEmpty($node)) {
         $already_filled++;
         continue;
       }
@@ -122,6 +136,11 @@ class MzApiIntegrationCommands extends DrushCommands {
       if (!$this->nodeHasImage($node)) {
         $no_image++;
         $this->io()->writeln("[$processed/$total] nid $nid « {$node->getTitle()} » : pas d'image.");
+        continue;
+      }
+      if (!$this->productImageMatcher->hasReadablePrimaryImage($node)) {
+        $no_image++;
+        $this->io()->writeln("[$processed/$total] nid $nid « {$node->getTitle()} » : fichier image absent ou > 4 Mo.");
         continue;
       }
 
@@ -177,6 +196,7 @@ class MzApiIntegrationCommands extends DrushCommands {
         $this->io()->writeln('<info>enregistré</info>');
       }
 
+      $consecutive_failures = 0;
       $storage->resetCache([$nid]);
       if ($sleep_ms > 0 && $processed < $total) {
         usleep($sleep_ms * 1000);
@@ -225,9 +245,65 @@ class MzApiIntegrationCommands extends DrushCommands {
   }
 
   /**
+   * Régénère field_search_image (IA) pour tous les produits, même déjà remplis.
+   *
+   * À utiliser après une amélioration du prompt IA ou un changement de
+   * fournisseur, pour que tout le catalogue ait un texte homogène.
+   *
+   * @command mz-api-integration:regenerate-search-image
+   * @aliases regenerate-search-image,mz-regen-search-image
+   * @option bundle product, product_commande ou all (les deux).
+   * @option dry-run Simuler sans enregistrer les nœuds.
+   * @option limit Nombre max de produits à traiter par bundle (0 = tous).
+   * @option offset Ignorer les N premiers produits éligibles.
+   * @option nid Traiter un seul produit (nid).
+   * @option sleep-ms Pause en millisecondes entre chaque appel IA (défaut 800).
+   * @option include-unpublished Inclure les produits non publiés.
+   * @option max-failures Arrêter après N échecs IA consécutifs (0 = jamais, défaut 5).
+   * @usage drush mz-api-integration:regenerate-search-image --bundle=all
+   * @usage drush regenerate-search-image --dry-run --limit=3
+   * @usage drush regenerate-search-image --bundle=product_commande --sleep-ms=2000
+   * @usage drush regenerate-search-image --nid=1610
+   * @usage drush regenerate-search-image --offset=120 --max-failures=3
+   */
+  public function regenerateSearchImage(array $options = [
+    'bundle' => 'product',
+    'dry-run' => FALSE,
+    'limit' => 0,
+    'offset' => 0,
+    'nid' => 0,
+    'sleep-ms' => 800,
+    'include-unpublished' => FALSE,
+    'max-failures' => 5,
+  ]): int {
+    $options['force'] = TRUE;
+    $bundle = trim((string) ($options['bundle'] ?? 'product'));
+    $bundles = $bundle === 'all' ? ['product', 'product_commande'] : [$bundle];
+
+    if ((int) $options['nid'] > 0 && $bundle === 'all') {
+      $node = $this->entityTypeManager->getStorage('node')->load((int) $options['nid']);
+      $bundles = [$node instanceof NodeInterface ? $node->bundle() : 'product'];
+    }
+
+    $status = self::EXIT_SUCCESS;
+    foreach ($bundles as $current) {
+      if (!in_array($current, ['product', 'product_commande'], TRUE)) {
+        $this->io()->error("Bundle invalide : $current (product, product_commande ou all).");
+        return self::EXIT_FAILURE;
+      }
+      $this->io()->title("Régénération field_search_image — $current");
+      $options['bundle'] = $current;
+      if ($this->fillSearchImage($options) !== self::EXIT_SUCCESS) {
+        $status = self::EXIT_FAILURE;
+      }
+    }
+    return $status;
+  }
+
+  /**
    * @return int[]
    */
-  protected function loadEligibleProductNids(bool $include_unpublished, string $bundle = 'product'): array {
+  protected function loadEligibleProductNids(bool $include_unpublished, string $bundle = 'product', bool $include_filled = FALSE): array {
     if (!in_array($bundle, ['product', 'product_commande'], TRUE)) {
       $bundle = 'product';
     }
@@ -240,10 +316,12 @@ class MzApiIntegrationCommands extends DrushCommands {
       $query->condition('status', 1);
     }
 
-    $empty_group = $query->orConditionGroup();
-    $empty_group->notExists('field_search_image');
-    $empty_group->condition('field_search_image.value', '', '=');
-    $query->condition($empty_group);
+    if (!$include_filled) {
+      $empty_group = $query->orConditionGroup();
+      $empty_group->notExists('field_search_image');
+      $empty_group->condition('field_search_image.value', '', '=');
+      $query->condition($empty_group);
+    }
 
     $image_group = $query->orConditionGroup();
     $image_group->exists('field_media_image');

@@ -4,7 +4,6 @@ namespace Drupal\mz_api_integration\Controller;
 
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\mz_api_integration\Service\AiProviderSettings;
-use Drupal\user\UserInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -35,9 +34,6 @@ class AiSettingsController extends ControllerBase {
     if (!$user) {
       return new JsonResponse(['status' => FALSE, 'message' => 'Non autorisé'], 401);
     }
-    if (!$this->isAdministrator($user)) {
-      return new JsonResponse(['status' => FALSE, 'message' => 'Accès réservé aux administrateurs.'], 403);
-    }
 
     return new JsonResponse([
       'status' => TRUE,
@@ -65,9 +61,6 @@ class AiSettingsController extends ControllerBase {
     if (!$user) {
       return new JsonResponse(['status' => FALSE, 'message' => 'Non autorisé'], 401);
     }
-    if (!$this->isAdministrator($user)) {
-      return new JsonResponse(['status' => FALSE, 'message' => 'Accès réservé aux administrateurs.'], 403);
-    }
 
     $provider = trim((string) ($body['ai_provider'] ?? ''));
     if ($provider === '') {
@@ -89,10 +82,6 @@ class AiSettingsController extends ControllerBase {
       'message' => 'Fournisseur IA mis à jour.',
       ...$this->providerSettings->getSettingsSummary(),
     ]);
-  }
-
-  protected function isAdministrator(UserInterface $user): bool {
-    return in_array('administrator', $user->getRoles(), TRUE);
   }
 
   /**

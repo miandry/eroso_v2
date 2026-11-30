@@ -69,7 +69,7 @@
         <div class="my-4 border-t border-gray-100"></div>
         <div class="px-2 py-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">Paramètres</div>
 
-        <router-link v-if="isAdmin" to="/settings" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-blue-50 hover:text-blue-600 group">
+        <router-link to="/settings" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-blue-50 hover:text-blue-600 group">
           <i class="ri-settings-3-line text-lg"></i>
           <span class="text-sm font-medium">Réglages IA</span>
         </router-link>
@@ -108,9 +108,9 @@
           <span class="text-sm font-medium">En livraison</span>
         </router-link>
 
-        <div v-if="isAdmin" class="my-4 border-t border-gray-100"></div>
-        <div v-if="isAdmin" class="px-2 py-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">Paramètres</div>
-        <router-link v-if="isAdmin" to="/settings" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-indigo-50 hover:text-indigo-700 group">
+        <div class="my-4 border-t border-gray-100"></div>
+        <div class="px-2 py-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">Paramètres</div>
+        <router-link to="/settings" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-indigo-50 hover:text-indigo-700 group">
           <i class="ri-settings-3-line text-lg"></i>
           <span class="text-sm font-medium">Réglages IA</span>
         </router-link>

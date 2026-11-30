@@ -20,6 +20,7 @@ class ProductImageMatcher {
     protected EntityTypeManagerInterface $entityTypeManager,
     protected FileSystemInterface $fileSystem,
     protected ConfigFactoryInterface $configFactory,
+    protected SearchImageTextScorer $textScorer,
   ) {}
 
   /**
@@ -99,59 +100,42 @@ class ProductImageMatcher {
       }
     }
 
-    $needles = $this->extractNeedlesFromAnalysis($analysis);
-    if (empty($needles)) {
-      return ['matches' => [], 'scanned' => 0];
-    }
-
-    $query = \Drupal::entityQuery('node')
-      ->accessCheck(FALSE)
-      ->condition('type', $bundle)
-      ->condition('status', 1)
-      ->exists('field_search_image');
-
-    $this->applySearchQueryOptions($query, $options);
-
-    $or = $query->orConditionGroup();
-    foreach (array_slice($needles, 0, 15) as $needle) {
-      if (mb_strlen($needle) >= 2) {
-        $or->condition('field_search_image.value', $needle, 'CONTAINS');
+    $allowed_nids = NULL;
+    if (!empty($options['public_only']) || !empty($options['category_tid'])) {
+      $query = \Drupal::entityQuery('node')
+        ->accessCheck(FALSE)
+        ->condition('type', $bundle)
+        ->condition('status', 1)
+        ->exists('field_search_image');
+      $this->applySearchQueryOptions($query, $options);
+      $allowed_nids = array_map('intval', array_values($query->execute()));
+      if (empty($allowed_nids)) {
+        return ['matches' => [], 'scanned' => 0];
       }
     }
-    if (count($or->conditions()) > 0) {
-      $query->condition($or);
-    }
 
-    $query->sort('changed', 'DESC');
-    $scan_limit = !empty($options['public_only']) ? 180 : 300;
-    $query->range(0, $scan_limit);
-    $nids = $query->execute();
-    if (empty($nids)) {
+    $ranked = $this->textScorer->rank($analysis, $bundle, $allowed_nids);
+    if (empty($ranked)) {
       return ['matches' => [], 'scanned' => 0];
     }
 
-    $storage = $this->entityTypeManager->getStorage('node');
-    /** @var \Drupal\node\NodeInterface[] $nodes */
-    $nodes = $storage->loadMultiple($nids);
+    $relative_ratio = (float) ($config->get('relative_match_ratio') ?? 0.6);
+    if ($relative_ratio <= 0 || $relative_ratio > 1) {
+      $relative_ratio = 0.6;
+    }
+    $best = (int) reset($ranked)['score'];
+    $threshold = max($min_score, (int) round($best * $relative_ratio));
+
     $matches = [];
-    foreach ($nodes as $node) {
-      if (!$node->hasField('field_search_image') || $node->get('field_search_image')->isEmpty()) {
-        continue;
+    foreach ($ranked as $nid => $detail) {
+      if ($detail['score'] < $threshold) {
+        break;
       }
-      $search_text = (string) $node->get('field_search_image')->value;
-      $detail = $this->scoreTextMatchDetailed($analysis, $search_text);
-      if ($detail['score'] < $min_score) {
-        continue;
-      }
-      $matches[(int) $node->id()] = [
+      $matches[$nid] = [
         'score' => $detail['score'],
         'reason' => $this->formatTextMatchReason($detail['matched']),
       ];
     }
-
-    uasort($matches, static function ($a, $b) {
-      return ($b['score'] ?? 0) <=> ($a['score'] ?? 0);
-    });
 
     if ($resultLimit > 0) {
       $matches = array_slice($matches, 0, $resultLimit, TRUE);
@@ -159,7 +143,7 @@ class ProductImageMatcher {
 
     return [
       'matches' => $matches,
-      'scanned' => count($nids),
+      'scanned' => $allowed_nids !== NULL ? count($allowed_nids) : $this->textScorer->getCorpus($bundle)['n'],
     ];
   }
 
@@ -607,6 +591,13 @@ PROMPT,
     }
 
     return $candidates;
+  }
+
+  /**
+   * L'image principale existe et son fichier est lisible sur le disque.
+   */
+  public function hasReadablePrimaryImage(NodeInterface $node): bool {
+    return $this->loadPrimaryImageFromNode($node) !== NULL;
   }
 
   /**

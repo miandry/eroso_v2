@@ -136,12 +136,10 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
 import { useUIStore } from '../stores/useUIStore';
 import { getAiSettings, saveAiSettings, getApiErrorMessage } from '../services/api';
 
 const uiStore = useUIStore();
-const router = useRouter();
 
 const loading = ref(true);
 const saving = ref(false);
@@ -153,19 +151,11 @@ const usageNote = ref('');
 const errorMessage = ref('');
 const successMessage = ref('');
 
-const isAdmin = () => {
-  try {
-    const roles = JSON.parse(localStorage.getItem('roles') || '[]');
-    return Array.isArray(roles) && roles.includes('administrator');
-  } catch {
-    return false;
-  }
-};
-
 const providerIcon = (id) => {
   if (id === 'gemini') return 'ri-sparkling-2-line';
   if (id === 'claude') return 'ri-robot-2-line';
   if (id === 'chatgpt') return 'ri-openai-fill';
+  if (id === 'groq') return 'ri-flashlight-line';
   return 'ri-cpu-line';
 };
 
@@ -173,6 +163,7 @@ const providerIconClass = (id) => {
   if (id === 'gemini') return 'bg-blue-100 text-blue-600';
   if (id === 'claude') return 'bg-orange-100 text-orange-600';
   if (id === 'chatgpt') return 'bg-emerald-100 text-emerald-600';
+  if (id === 'groq') return 'bg-amber-100 text-amber-600';
   return 'bg-gray-100 text-gray-600';
 };
 
@@ -237,10 +228,6 @@ const saveSettings = async () => {
 };
 
 onMounted(() => {
-  if (!isAdmin()) {
-    router.replace('/');
-    return;
-  }
   loadSettings();
 });
 </script>

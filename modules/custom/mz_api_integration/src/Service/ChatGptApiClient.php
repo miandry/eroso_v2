@@ -23,13 +23,27 @@ class ChatGptApiClient implements AiVisionClientInterface {
     return AiProviderSettings::PROVIDER_CHATGPT;
   }
 
+  protected function getApiUrl(): string {
+    return self::API_URL;
+  }
+
+  protected function getLabel(): string {
+    return 'ChatGPT';
+  }
+
+  protected function getMissingKeyMessage(): string {
+    return 'Clé API ChatGPT non configurée ($settings[mz_chatgpt_api_key] ou mz_api_integration.settings).';
+  }
+
   public function sendMessages(array $messages, array $options = []): array {
-    $api_key = $this->providerSettings->getProviderApiKey(AiProviderSettings::PROVIDER_CHATGPT);
+    $provider = $this->getProviderId();
+    $label = $this->getLabel();
+    $api_key = $this->providerSettings->getProviderApiKey($provider);
     if ($api_key === '') {
-      throw new \RuntimeException('Clé API ChatGPT non configurée ($settings[mz_chatgpt_api_key] ou mz_api_integration.settings).');
+      throw new \RuntimeException($this->getMissingKeyMessage());
     }
 
-    $model = trim((string) ($options['model'] ?? $this->providerSettings->getProviderModel(AiProviderSettings::PROVIDER_CHATGPT)));
+    $model = trim((string) ($options['model'] ?? $this->providerSettings->getProviderModel($provider)));
     $max_tokens = $this->providerSettings->getMaxTokens(isset($options['max_tokens']) ? (int) $options['max_tokens'] : NULL);
 
     $payload = [
@@ -39,7 +53,7 @@ class ChatGptApiClient implements AiVisionClientInterface {
     ];
 
     try {
-      $response = $this->httpClient->request('POST', self::API_URL, [
+      $response = $this->httpClient->request('POST', $this->getApiUrl(), [
         'headers' => [
           'Content-Type' => 'application/json',
           'Authorization' => 'Bearer ' . $api_key,
@@ -49,19 +63,19 @@ class ChatGptApiClient implements AiVisionClientInterface {
       ]);
     }
     catch (\Throwable $e) {
-      $this->logger->error('ChatGPT API request failed: @msg', ['@msg' => $e->getMessage()]);
-      throw new \RuntimeException('Erreur API ChatGPT : ' . $e->getMessage(), 0, $e);
+      $this->logger->error('@label API request failed: @msg', ['@label' => $label, '@msg' => $e->getMessage()]);
+      throw new \RuntimeException('Erreur API ' . $label . ' : ' . $e->getMessage(), 0, $e);
     }
 
     $body = json_decode((string) $response->getBody(), TRUE);
     if (!is_array($body)) {
-      throw new \RuntimeException('Réponse ChatGPT invalide.');
+      throw new \RuntimeException('Réponse ' . $label . ' invalide.');
     }
     if (!empty($body['error']) && is_array($body['error'])) {
-      throw new \RuntimeException((string) ($body['error']['message'] ?? 'Erreur ChatGPT'));
+      throw new \RuntimeException((string) ($body['error']['message'] ?? 'Erreur ' . $label));
     }
 
-    $this->usageTracker->recordFromResponse(AiProviderSettings::PROVIDER_CHATGPT, $model, $body);
+    $this->usageTracker->recordFromResponse($provider, $model, $body);
 
     return $body;
   }

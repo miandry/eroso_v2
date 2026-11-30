@@ -17,6 +17,8 @@ class AiProviderSettings {
 
   public const PROVIDER_CHATGPT = 'chatgpt';
 
+  public const PROVIDER_GROQ = 'groq';
+
   public function __construct(
     protected ConfigFactoryInterface $configFactory,
     protected AiUsageTracker $usageTracker,
@@ -27,7 +29,7 @@ class AiProviderSettings {
   }
 
   /**
-   * Fournisseur actif : gemini, claude ou chatgpt.
+   * Fournisseur actif : gemini, claude, chatgpt ou groq.
    */
   public function getActiveProvider(): string {
     $from_settings = Settings::get('mz_ai_provider', '');
@@ -54,6 +56,7 @@ class AiProviderSettings {
       self::PROVIDER_GEMINI => 'gemini-3.6-flash',
       self::PROVIDER_CLAUDE => 'claude-opus-4-7',
       self::PROVIDER_CHATGPT => 'gpt-4o',
+      self::PROVIDER_GROQ => 'qwen/qwen3.8-27b',
     ];
     $provider = $this->normalizeProvider($provider);
     $from_config = trim((string) ($this->getConfig()->get('providers.' . $provider . '.model') ?? ''));
@@ -73,6 +76,7 @@ class AiProviderSettings {
       self::PROVIDER_GEMINI => ['mz_gemini_api_key', 'mz_claude_api_key'],
       self::PROVIDER_CLAUDE => ['mz_claude_api_key'],
       self::PROVIDER_CHATGPT => ['mz_chatgpt_api_key', 'mz_openai_api_key'],
+      self::PROVIDER_GROQ => ['mz_groq_api_key'],
     ];
     foreach ($settings_keys[$provider] as $key) {
       $value = Settings::get($key, '');
@@ -101,6 +105,7 @@ class AiProviderSettings {
       self::PROVIDER_GEMINI,
       self::PROVIDER_CLAUDE,
       self::PROVIDER_CHATGPT,
+      self::PROVIDER_GROQ,
     ], TRUE);
   }
 
@@ -115,6 +120,7 @@ class AiProviderSettings {
       self::PROVIDER_GEMINI => str_starts_with($model, 'gemini'),
       self::PROVIDER_CLAUDE => str_starts_with($model, 'claude-') || str_starts_with($model, 'anthropic/'),
       self::PROVIDER_CHATGPT => str_starts_with($model, 'gpt-') || str_starts_with($model, 'o1') || str_starts_with($model, 'o3') || str_starts_with($model, 'o4'),
+      self::PROVIDER_GROQ => str_starts_with($model, 'meta-llama/') || str_starts_with($model, 'qwen/'),
       default => FALSE,
     };
   }
@@ -134,7 +140,7 @@ class AiProviderSettings {
    */
   public function getSettingsSummary(): array {
     $providers = [];
-    foreach ([self::PROVIDER_GEMINI, self::PROVIDER_CLAUDE, self::PROVIDER_CHATGPT] as $id) {
+    foreach ([self::PROVIDER_GEMINI, self::PROVIDER_CLAUDE, self::PROVIDER_CHATGPT, self::PROVIDER_GROQ] as $id) {
       $providers[] = [
         'id' => $id,
         'label' => $this->getProviderLabel($id),
@@ -175,6 +181,7 @@ class AiProviderSettings {
       self::PROVIDER_GEMINI => 'Google Gemini',
       self::PROVIDER_CLAUDE => 'Claude AI',
       self::PROVIDER_CHATGPT => 'ChatGPT',
+      self::PROVIDER_GROQ => 'Groq (gratuit)',
       default => $id,
     };
   }

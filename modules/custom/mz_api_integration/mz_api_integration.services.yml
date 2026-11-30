@@ -35,6 +35,14 @@ services:
       - '@mz_api_integration.usage_tracker'
       - '@logger.channel.mz_api_integration'
 
+  mz_api_integration.client.groq:
+    class: Drupal\mz_api_integration\Service\GroqApiClient
+    arguments:
+      - '@http_client'
+      - '@mz_api_integration.provider_settings'
+      - '@mz_api_integration.usage_tracker'
+      - '@logger.channel.mz_api_integration'
+
   mz_api_integration.client:
     class: Drupal\mz_api_integration\Service\SwitchableAiVisionClient
     arguments:
@@ -42,6 +50,7 @@ services:
       - '@mz_api_integration.client.gemini'
       - '@mz_api_integration.client.claude'
       - '@mz_api_integration.client.chatgpt'
+      - '@mz_api_integration.client.groq'
 
   mz_api_integration.image_upload_optimizer:
     class: Drupal\mz_api_integration\Service\ImageUploadOptimizer
@@ -52,6 +61,13 @@ services:
       - '@mz_api_integration.client'
       - '@mz_api_integration.image_upload_optimizer'
 
+  mz_api_integration.search_image_text_scorer:
+    class: Drupal\mz_api_integration\Service\SearchImageTextScorer
+    arguments:
+      - '@database'
+      - '@cache.default'
+      - '@transliteration'
+
   mz_api_integration.product_image_matcher:
     class: Drupal\mz_api_integration\Service\ProductImageMatcher
     arguments:
@@ -60,3 +76,4 @@ services:
       - '@entity_type.manager'
       - '@file_system'
       - '@config.factory'
+      - '@mz_api_integration.search_image_text_scorer'

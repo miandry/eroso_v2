@@ -40,7 +40,15 @@
             </div>
             <div v-if="aiAnalysisError" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex gap-2 items-start">
               <i class="ri-error-warning-line shrink-0 text-lg"></i>
-              <span>{{ aiAnalysisError }}</span>
+              <span class="flex-1">{{ aiAnalysisError }}</span>
+              <button
+                v-if="imageFile && !analyzingImage"
+                type="button"
+                class="shrink-0 text-xs font-bold text-violet-700 hover:underline"
+                @click="retryAiAnalysis"
+              >
+                Réessayer
+              </button>
             </div>
           </div>
 
@@ -133,8 +141,19 @@
       </div>
     </main>
 
+    <!-- Modal suggestions / erreur IA -->
+    <AiAnalysisModal
+      v-if="showAiModal"
+      :suggestion="aiSuggestion"
+      :error="aiAnalysisError"
+      :analyzing="analyzingImage"
+      @accept="acceptAiSuggestion"
+      @close="closeAiModal"
+      @retry="retryAiAnalysis"
+    />
+
     <!-- Modal doublon image -->
-    <div v-if="showDuplicateModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4">
+    <div v-if="showDuplicateModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-[110] p-4">
       <div class="bg-white rounded-3xl w-full max-w-md max-h-[85vh] flex flex-col shadow-xl">
         <div class="p-6 pb-3 border-b border-gray-100">
           <div class="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-3">
@@ -218,6 +237,7 @@ import { useProductStore } from '../../stores/useProductStore';
 import { storeToRefs } from 'pinia';
 import { proxyImage } from '../../services/image';
 import { analyzeProductImageForSearch, searchProductsByImage, getApiErrorMessage } from '../../services/api';
+import AiAnalysisModal from '../../components/AiAnalysisModal.vue';
 
 const BUNDLE = 'product_commande';
 const DUPLICATE_SCORE_MIN = 48;
@@ -316,38 +336,115 @@ const isNewCategory = computed(() => {
   return !categories.value.some((c) => (c.name || '').trim().toLowerCase() === cat.toLowerCase());
 });
 
-const applyAiAnalysis = (data) => {
+const buildAiSuggestion = (data) => {
   const analysis = data?.analysis;
-  if (!analysis) return;
+  if (!analysis) return null;
+  const suggestion = {
+    name: (analysis.title_guess || '').trim(),
+    category: resolveCategoryFromAi(analysis.category_guess, categories.value),
+    ref: (analysis.sku_guess || '').trim(),
+  };
+  return suggestion.name || suggestion.category || suggestion.ref ? suggestion : null;
+};
 
+const applyAiSuggestion = (suggestion, { onlyEmpty = false } = {}) => {
+  if (!suggestion) return;
   skipRefWatch.value = true;
 
-  if (data.field_search_image) {
-    newProduct.value.search_image = data.field_search_image;
+  if (suggestion.name && (!onlyEmpty || !newProduct.value.name)) {
+    newProduct.value.name = suggestion.name;
   }
-
-  if (analysis.title_guess) {
-    newProduct.value.name = analysis.title_guess.trim();
+  if (suggestion.category && (!onlyEmpty || !newProduct.value.category)) {
+    newProduct.value.category = suggestion.category;
   }
-
-  const resolvedCategory = resolveCategoryFromAi(analysis.category_guess, categories.value);
-  if (resolvedCategory) {
-    newProduct.value.category = resolvedCategory;
-  }
-
-  const skuGuess = (analysis.sku_guess || '').trim();
-  if (skuGuess) {
-    newProduct.value.ref = skuGuess;
+  if (suggestion.ref) {
+    newProduct.value.ref = suggestion.ref;
     refHintFromAi.value = true;
-  } else {
-    const cat = newProduct.value.category || resolvedCategory;
-    if (cat) {
-      newProduct.value.ref = generateRef(cat);
-    }
+  } else if (newProduct.value.category && !newProduct.value.ref) {
+    newProduct.value.ref = generateRef(newProduct.value.category);
     refHintFromAi.value = false;
   }
 
   skipRefWatch.value = false;
+};
+
+const imageFile = ref(null);
+const aiDone = ref(false);
+const showAiModal = ref(false);
+const aiSuggestion = ref(null);
+
+const closeAiModal = () => {
+  showAiModal.value = false;
+  aiSuggestion.value = null;
+};
+
+const acceptAiSuggestion = () => {
+  applyAiSuggestion(aiSuggestion.value);
+  closeAiModal();
+};
+
+/**
+ * Analyse IA de la photo (recherche doublons + texte field_search_image).
+ * Retourne la suggestion (ou null) ; l'erreur éventuelle est dans aiAnalysisError.
+ */
+const runAiAnalysis = async (file) => {
+  analyzingImage.value = true;
+  aiAnalysisError.value = '';
+  let lastError = '';
+  let data = null;
+  try {
+    if (!categories.value?.length) {
+      await productStore.fetchCategories();
+    }
+    try {
+      const response = await searchProductsByImage(file, BUNDLE);
+      if (response?.data?.status) {
+        data = response.data;
+        checkDuplicateImage(data.rows);
+      } else if (response?.data?.message) {
+        lastError = response.data.message;
+      }
+    } catch (error) {
+      lastError = getApiErrorMessage(error, '');
+    }
+    if (!data?.field_search_image && !data?.analysis) {
+      try {
+        const fallback = await analyzeProductImageForSearch(file);
+        if (fallback?.data?.status) {
+          data = fallback.data;
+        } else if (fallback?.data?.message) {
+          lastError = fallback.data.message;
+        }
+      } catch (e) {
+        lastError = getApiErrorMessage(e, lastError || 'Erreur lors de l\'analyse IA.');
+      }
+    }
+  } finally {
+    analyzingImage.value = false;
+  }
+
+  if (data?.field_search_image || data?.analysis) {
+    if (data.field_search_image) {
+      newProduct.value.search_image = data.field_search_image;
+    }
+    aiDone.value = true;
+    return buildAiSuggestion(data);
+  }
+  aiDone.value = false;
+  aiAnalysisError.value = lastError || 'L\'analyse IA a échoué.';
+  return null;
+};
+
+const analyzeAndSuggest = async () => {
+  if (!imageFile.value) return;
+  const suggestion = await runAiAnalysis(imageFile.value);
+  aiSuggestion.value = suggestion;
+  showAiModal.value = Boolean(suggestion) || !aiDone.value;
+};
+
+const retryAiAnalysis = () => {
+  closeAiModal();
+  analyzeAndSuggest();
 };
 
 const resetDuplicateState = () => {
@@ -393,6 +490,9 @@ const clearImageAfterDuplicate = () => {
   newProduct.value.ref = '';
   refHintFromAi.value = false;
   aiAnalysisError.value = '';
+  imageFile.value = null;
+  aiDone.value = false;
+  closeAiModal();
 };
 
 const handleImageUpload = async (event) => {
@@ -430,47 +530,24 @@ const handleImageUpload = async (event) => {
     uploadingImage.value = false;
   }
 
-  analyzingImage.value = true;
-  aiAnalysisError.value = '';
-  let applied = false;
-  let lastError = '';
-  try {
-    if (!categories.value?.length) {
-      await productStore.fetchCategories();
-    }
-    try {
-      const response = await searchProductsByImage(file, BUNDLE);
-      const data = response?.data;
-      if (data?.status) {
-        applyAiAnalysis(data);
-        applied = Boolean(data.field_search_image || data.analysis);
-        checkDuplicateImage(data.rows);
-      } else if (data?.message) {
-        lastError = data.message;
-      }
-    } catch (error) {
-      lastError = getApiErrorMessage(error, '');
-    }
-    if (!applied) {
-      try {
-        const fallback = await analyzeProductImageForSearch(file);
-        if (fallback?.data?.status) {
-          applyAiAnalysis(fallback.data);
-          lastError = '';
-        } else if (fallback?.data?.message) {
-          lastError = fallback.data.message;
-        }
-      } catch (e) {
-        lastError = getApiErrorMessage(e, lastError || 'Erreur lors de l\'analyse IA.');
-      }
-    }
-    aiAnalysisError.value = lastError;
-  } finally {
-    analyzingImage.value = false;
-  }
+  imageFile.value = file;
+  aiDone.value = false;
+  await analyzeAndSuggest();
 };
 
 const addNewProduct = async () => {
+  if (newProduct.value.media_id && imageFile.value && !aiDone.value) {
+    const suggestion = await runAiAnalysis(imageFile.value);
+    if (aiDone.value) {
+      applyAiSuggestion(suggestion, { onlyEmpty: true });
+      if (showDuplicateModal.value) {
+        return;
+      }
+    } else if (!confirm(`${aiAnalysisError.value}\n\nEnregistrer quand même sans analyse IA ?`)) {
+      return;
+    }
+  }
+
   if (!newProduct.value.name || !newProduct.value.price || !newProduct.value.category) {
     alert('Veuillez remplir le nom, la catégorie et le prix du produit.');
     return;
