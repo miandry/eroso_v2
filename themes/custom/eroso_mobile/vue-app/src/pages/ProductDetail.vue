@@ -21,18 +21,38 @@
       <div class="space-y-6">
         <!-- Image Section -->
         <div class="bg-white rounded-2xl shadow-sm p-4 border border-gray-100">
-            <div class="relative group cursor-pointer" @click="!isEditing && toggleEdit()">
+            <div
+              class="relative group"
+              :class="isEditing ? 'cursor-pointer' : 'cursor-zoom-in'"
+              @click="onImageClick"
+            >
                 <img 
                     :src="displayImage" 
                     class="w-full h-64 object-cover rounded-xl bg-gray-50 transition-all"
                     :class="{'opacity-50 blur-[2px]': uploadingImage, 'hover:brightness-90': !isEditing}"
+                    alt="Photo produit"
                 >
                 <div v-if="uploadingImage" class="absolute inset-0 flex items-center justify-center bg-white/40 z-20">
                     <i class="ri-loader-4-line animate-spin text-3xl text-blue-600"></i>
                 </div>
                 
-                <div v-if="!isEditing" class="absolute top-4 right-4 bg-white/80 backdrop-blur-sm p-2 rounded-lg text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <i class="ri-camera-switch-line ri-lg"></i>
+                <div v-if="!isEditing" class="absolute top-3 right-3 flex gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      class="bg-white/90 backdrop-blur-sm p-2 rounded-lg text-gray-700 hover:text-blue-600 shadow-sm"
+                      title="Plein écran"
+                      @click.stop="openLightbox"
+                    >
+                      <i class="ri-fullscreen-line ri-lg"></i>
+                    </button>
+                    <button
+                      type="button"
+                      class="bg-white/90 backdrop-blur-sm p-2 rounded-lg text-gray-700 hover:text-blue-600 shadow-sm"
+                      title="Copier l'image"
+                      @click.stop="copyProductImage"
+                    >
+                      <i :class="copyFeedback === 'image' ? 'ri-check-line text-emerald-600' : 'ri-file-copy-line'" class="ri-lg"></i>
+                    </button>
                 </div>
 
                 <div v-if="isEditing" class="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity rounded-xl cursor-pointer">
@@ -261,6 +281,69 @@
             <p class="font-bold text-gray-900">Modifications enregistrées !</p>
         </div>
     </div>
+
+    <!-- Plein écran image -->
+    <teleport to="body">
+      <div
+        v-if="showLightbox"
+        class="fixed inset-0 z-[200] bg-black/95 flex flex-col"
+        role="dialog"
+        aria-modal="true"
+        @keydown.esc="closeLightbox"
+      >
+        <div class="flex items-center justify-between gap-2 px-3 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
+          <p class="text-sm font-medium truncate min-w-0">{{ product?.title || 'Photo produit' }}</p>
+          <div class="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              class="px-3 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 inline-flex items-center gap-1.5"
+              @click="copyProductImage"
+            >
+              <i :class="copyFeedback === 'image' ? 'ri-check-line text-emerald-400' : 'ri-file-copy-line'"></i>
+              {{ copyFeedback === 'image' ? 'Copiée' : 'Copier' }}
+            </button>
+            <button
+              type="button"
+              class="px-3 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 inline-flex items-center gap-1.5"
+              @click="copyProductImageUrl"
+            >
+              <i :class="copyFeedback === 'url' ? 'ri-check-line text-emerald-400' : 'ri-link'"></i>
+              {{ copyFeedback === 'url' ? 'Lien copié' : 'Lien' }}
+            </button>
+            <a
+              v-if="fullImageUrl"
+              :href="fullImageUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="px-3 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 inline-flex items-center gap-1.5"
+            >
+              <i class="ri-external-link-line"></i>
+              Ouvrir
+            </a>
+            <button
+              type="button"
+              class="p-2 rounded-xl bg-white/10 hover:bg-white/20"
+              aria-label="Fermer"
+              @click="closeLightbox"
+            >
+              <i class="ri-close-line text-xl"></i>
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="flex-1 min-h-0 flex items-center justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] cursor-zoom-out"
+          @click="closeLightbox"
+        >
+          <img
+            :src="lightboxImage"
+            alt="Photo produit plein écran"
+            class="max-w-full max-h-full object-contain select-none"
+            @click.stop
+          >
+        </button>
+      </div>
+    </teleport>
   </div>
 </template>
 
@@ -268,7 +351,7 @@
 import { ref, onMounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useProductStore } from '../stores/useProductStore';
-import { proxyImage } from '../services/image';
+import { proxyImage, resolveImageUrl } from '../services/image';
 import { generateProductSearchImage, getApiErrorMessage } from '../services/api';
 import { getLinkFieldUri } from '../utils/drupalLink';
 import { storeToRefs } from 'pinia';
@@ -292,6 +375,9 @@ const generatingSearchImage = ref(false);
 const searchImageError = ref('');
 const pendingImageFile = ref(null);
 const showSuccess = ref(false);
+const showLightbox = ref(false);
+const copyFeedback = ref('');
+let copyFeedbackTimer = null;
 
 // Stock Adjustment State
 const showAdjustmentModal = ref(false);
@@ -387,17 +473,91 @@ const displayImage = computed(() => {
     return getProductImage(product.value);
 });
 
-const getProductImage = (p) => {
+const rawProductImageUrl = computed(() => {
+  if (form.value.localImage) return form.value.localImage;
+  return getRawProductImageUrl(product.value);
+});
+
+const fullImageUrl = computed(() => resolveImageUrl(rawProductImageUrl.value));
+
+const lightboxImage = computed(() => {
+  if (form.value.localImage) return form.value.localImage;
+  const raw = getRawProductImageUrl(product.value);
+  if (!raw) return displayImage.value;
+  return proxyImage(raw, { w: 1600, fit: 'inside' });
+});
+
+const getRawProductImageUrl = (p) => {
   if (!p) return '';
-  let url = '';
-  if (p.field_media_image && p.field_media_image.image && p.field_media_image.image.url) {
-    url = p.field_media_image.image.url;
-  } else if (p.field_images && p.field_images[0] && p.field_images[0].image && p.field_images[0].image.url) {
-    url = p.field_images[0].image.url;
-  } else {
-    url = 'https://readdy.ai/api/search-image?query=icon%2C%20generic%20product';
-  }
+  if (p.field_media_image?.image?.url) return p.field_media_image.image.url;
+  if (p.field_images?.[0]?.image?.url) return p.field_images[0].image.url;
+  return '';
+};
+
+const getProductImage = (p) => {
+  const url = getRawProductImageUrl(p) || 'https://readdy.ai/api/search-image?query=icon%2C%20generic%20product';
   return proxyImage(url, { w: 400, h: 400, fit: 'cover' });
+};
+
+const onImageClick = () => {
+  if (isEditing.value) return;
+  openLightbox();
+};
+
+const openLightbox = () => {
+  if (!displayImage.value) return;
+  showLightbox.value = true;
+};
+
+const closeLightbox = () => {
+  showLightbox.value = false;
+};
+
+const flashCopyFeedback = (kind) => {
+  copyFeedback.value = kind;
+  if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+  copyFeedbackTimer = setTimeout(() => {
+    copyFeedback.value = '';
+  }, 1800);
+};
+
+const copyProductImageUrl = async () => {
+  const url = fullImageUrl.value || lightboxImage.value;
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    flashCopyFeedback('url');
+  } catch (e) {
+    alert('Impossible de copier le lien.');
+  }
+};
+
+const copyProductImage = async () => {
+  const url = lightboxImage.value || displayImage.value;
+  if (!url) return;
+  try {
+    if (url.startsWith('data:')) {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+      flashCopyFeedback('image');
+      return;
+    }
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error('fetch failed');
+    const blob = await res.blob();
+    const type = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/png';
+    await navigator.clipboard.write([new ClipboardItem({ [type]: blob })]);
+    flashCopyFeedback('image');
+  } catch (e) {
+    // Fallback: copy URL if image clipboard is blocked (CORS / browser).
+    try {
+      await navigator.clipboard.writeText(fullImageUrl.value || url);
+      flashCopyFeedback('url');
+    } catch (_) {
+      alert('Impossible de copier l’image. Essayez « Lien ».');
+    }
+  }
 };
 
 const getCategoryName = (p) => {
