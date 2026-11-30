@@ -33,7 +33,7 @@ class MzApiIntegrationCommands extends DrushCommands {
    * @option bundle product, product_commande ou all (les deux).
    * @option force Recalculer même si l'image n'a pas changé.
    * @option limit Nombre max de produits à traiter par bundle (0 = tous).
-   * @option offset Ignorer les N premiers produits.
+   * @option offset Ignorer les N premiers produits (tri : plus récents d'abord).
    * @option nid Traiter un seul produit (nid).
    * @option batch Images envoyées par appel API (défaut 8).
    * @option sleep-ms Pause entre deux appels API (défaut 300).
@@ -82,7 +82,8 @@ class MzApiIntegrationCommands extends DrushCommands {
           ->accessCheck(FALSE)
           ->condition('type', $current)
           ->condition('status', 1)
-          ->sort('nid', 'ASC')
+          ->sort('created', 'DESC')
+          ->sort('nid', 'DESC')
           ->execute();
         $nids = array_slice(array_map('intval', array_values($nids)), max(0, (int) $options['offset']));
         if ((int) $options['limit'] > 0) {
