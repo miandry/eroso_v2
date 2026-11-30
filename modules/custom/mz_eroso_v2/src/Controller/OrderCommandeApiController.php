@@ -303,6 +303,17 @@ class OrderCommandeApiController extends ControllerBase {
       ], 422);
     }
 
+    $prix_achat = NULL;
+    if (isset($body['prix_achat']) && $body['prix_achat'] !== '') {
+      if (!is_numeric($body['prix_achat']) || (float) $body['prix_achat'] < 0) {
+        return new JsonResponse([
+          'status' => FALSE,
+          'message' => 'Le prix d’achat doit être positif ou nul.',
+        ], 422);
+      }
+      $prix_achat = (float) $body['prix_achat'];
+    }
+
     $order = Node::load((int) $body['order_nid']);
     if (!$order || $order->bundle() !== 'order_commande') {
       return new JsonResponse(['status' => FALSE, 'message' => 'Commande introuvable'], 404);
@@ -340,6 +351,20 @@ class OrderCommandeApiController extends ControllerBase {
       ], 422);
     }
 
+    $product = NULL;
+    if ($cart->hasField('field_product_id') && !$cart->get('field_product_id')->isEmpty()) {
+      $candidate = $cart->get('field_product_id')->entity;
+      if ($candidate instanceof Node && $candidate->bundle() === 'product_commande') {
+        $product = $candidate;
+      }
+    }
+    if ($prix_achat !== NULL && !$product) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Produit sur commande introuvable pour cette ligne : prix d’achat non modifiable.',
+      ], 422);
+    }
+
     $quantity = 1;
     if ($cart->hasField('field_quantite')) {
       $quantity = max(1, (int) ($cart->get('field_quantite')->value ?? 1));
@@ -361,6 +386,15 @@ class OrderCommandeApiController extends ControllerBase {
         'API order_commande : mise à jour prix unitaire ligne #' . $cart_nid . ' → ' . $prix_unitaire . ' Ar',
         (int) $user->id(),
       );
+
+      if ($prix_achat !== NULL && $product && $product->hasField('field_price')) {
+        $product->set('field_price', $prix_achat);
+        $this->saveNodeRevision(
+          $product,
+          'API order_commande : prix d’achat product_commande #' . $product->id() . ' → ' . $prix_achat . ' Ar (commande #' . $order->id() . ')',
+          (int) $user->id(),
+        );
+      }
 
       $this->recomputeOrderCommandeTotal($order);
       $order_total = $order->hasField('field_total')
@@ -386,6 +420,10 @@ class OrderCommandeApiController extends ControllerBase {
       'cart_nid' => $cart_nid,
       'order_nid' => (int) $order->id(),
       'prix_unitaire' => $prix_unitaire,
+      'product_nid' => $product ? (int) $product->id() : NULL,
+      'prix_achat' => $product && $product->hasField('field_price') && !$product->get('field_price')->isEmpty()
+        ? (float) $product->get('field_price')->value
+        : NULL,
       'quantite' => $quantity,
       'field_total' => $line_total,
       'order_total' => $order_total,
@@ -529,11 +567,19 @@ class OrderCommandeApiController extends ControllerBase {
       if ($cart->hasField('field_prix_unitaire') && !$cart->get('field_prix_unitaire')->isEmpty()) {
         $unit_price = (float) $cart->get('field_prix_unitaire')->value;
       }
+      elseif ($cart->hasField('field_price') && !$cart->get('field_price')->isEmpty()) {
+        $unit_price = (float) $cart->get('field_price')->value;
+      }
       elseif ($pc->hasField('field_prix_vente') && !$pc->get('field_prix_vente')->isEmpty()) {
         $unit_price = (float) $pc->get('field_prix_vente')->value;
       }
 
-      $transfer_total = $unit_price * $transfer_qty;
+      $purchase_price = $unit_price;
+      if ($pc->hasField('field_price') && (float) ($pc->get('field_price')->value ?? 0) > 0) {
+        $purchase_price = (float) $pc->get('field_price')->value;
+      }
+
+      $transfer_total = $purchase_price * $transfer_qty;
       $remaining_qty = $line_qty - $transfer_qty;
       $pc_title = $pc->getTitle();
 
@@ -543,6 +589,7 @@ class OrderCommandeApiController extends ControllerBase {
         $this->createStockInMovement(
           $product,
           $transfer_qty,
+          $purchase_price,
           $unit_price,
           $transfer_total,
           $user,
@@ -829,7 +876,7 @@ class OrderCommandeApiController extends ControllerBase {
   /**
    * Crée un mouvement stock « in » (hook met à jour field_quantite_disponible).
    */
-  private function createStockInMovement(Node $product, int $quantity, float $unit_price, float $line_total, $user, string $reason) : void {
+  private function createStockInMovement(Node $product, int $quantity, float $purchase_price, float $sale_price, float $line_total, $user, string $reason) : void {
     $stock = Node::create([
       'type' => 'stock',
       'title' => 'Entrée - Transfert sur commande - ' . $product->getTitle(),
@@ -844,11 +891,11 @@ class OrderCommandeApiController extends ControllerBase {
     if ($stock->hasField('field_quantite')) {
       $stock->set('field_quantite', $quantity);
     }
-    if ($stock->hasField('field_prix_de_vente') && $unit_price > 0) {
-      $stock->set('field_prix_de_vente', $unit_price);
+    if ($stock->hasField('field_prix_de_vente') && $sale_price > 0) {
+      $stock->set('field_prix_de_vente', $sale_price);
     }
-    if ($stock->hasField('field_price') && $unit_price > 0) {
-      $stock->set('field_price', $unit_price);
+    if ($stock->hasField('field_price') && $purchase_price > 0) {
+      $stock->set('field_price', $purchase_price);
     }
     if ($stock->hasField('field_total_price') && $line_total > 0) {
       $stock->set('field_total_price', $line_total);

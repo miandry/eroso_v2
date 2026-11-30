@@ -341,7 +341,13 @@
 
                 <div class="text-right shrink-0">
                   <div class="flex items-center justify-end gap-1 text-xs text-gray-500">
-                    <span>Achat: {{ formatPrice(getCartPurchasePrice(cart)) }} Ar</span>
+                    <button v-if="canEditCartPrice" type="button" @click="openCartEditModal(cart)"
+                      class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-700 hover:bg-amber-100"
+                      title="Modifier le prix d’achat">
+                      Achat: {{ formatPrice(getCartPurchasePrice(cart)) }} Ar
+                      <i class="ri-pencil-line"></i>
+                    </button>
+                    <span v-else>Achat: {{ formatPrice(getCartPurchasePrice(cart)) }} Ar</span>
                   </div>
                   <p v-if="cart.field_total != null" class="text-sm font-bold text-blue-600">{{ formatPrice(cart.field_total) }}
                     Ar</p>
@@ -434,6 +440,9 @@
             <input v-model="cartEditDraft.purchasePrice" type="number" min="0" step="0.01" required
               class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
               :disabled="savingCartDetails" />
+            <span class="mt-1 block text-[11px] font-normal text-gray-500">
+              Met aussi à jour le prix d’achat du produit (catalogue).
+            </span>
           </label>
           <p v-if="cartEditError" class="text-sm text-red-600">{{ cartEditError }}</p>
         </div>

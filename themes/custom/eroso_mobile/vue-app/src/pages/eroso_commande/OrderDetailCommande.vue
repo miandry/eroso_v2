@@ -177,6 +177,9 @@
                 <span v-if="line.unitPrice != null" class="text-[10px] text-gray-500 tabular-nums">
                   {{ formatPrice(line.unitPrice) }} Ar/u
                 </span>
+                <span v-if="canSeePurchasePrice" class="text-[10px] text-amber-700 tabular-nums">
+                  Achat : {{ linePurchasePrice(line) != null ? `${formatPrice(linePurchasePrice(line))} Ar/u` : '—' }}
+                </span>
                 <span v-if="line.productId" class="text-[10px] text-gray-400 font-mono">
                   product_commande #{{ line.productId }}
                 </span>
@@ -378,6 +381,27 @@
             Total ligne :
             <span class="font-bold text-indigo-600">{{ formatPrice(priceDraftPreview) }} Ar</span>
           </p>
+          <label class="block text-sm font-medium text-gray-700">
+            Prix d’achat unitaire (Ar)
+            <input
+              v-model="purchaseDraft"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="Non renseigné"
+              class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              :disabled="savingPrice"
+            />
+            <span class="mt-1 block text-[11px] font-normal text-gray-500">
+              Prix d’achat du produit (catalogue sur commande). Repris comme coût du stock lors du transfert vers la boutique.
+            </span>
+          </label>
+          <p v-if="marginPreview != null" class="text-sm text-gray-600">
+            Marge ligne :
+            <span class="font-bold" :class="marginPreview >= 0 ? 'text-green-600' : 'text-red-600'">
+              {{ formatPrice(marginPreview) }} Ar
+            </span>
+          </p>
           <p v-if="priceError" class="text-sm text-red-600">{{ priceError }}</p>
         </div>
 
@@ -454,6 +478,14 @@ const saveError = ref('');
 const productImages = reactive({});
 /** Nids de product_commande en cours de récupération (évite les doubles fetch). */
 const productImagesPending = new Set();
+/** Prix d’achat (product_commande.field_price) par nid produit ; null = non renseigné. */
+const productPurchasePrices = reactive({});
+
+function linePurchasePrice(line) {
+  if (!line || line.productId == null) return null;
+  const value = productPurchasePrices[line.productId];
+  return value === undefined ? null : value;
+}
 
 /** Rôle Drupal « administrator » (stocké au login, cf. Sidebar / LoginPage). */
 const isAdmin = computed(() => {
@@ -490,6 +522,8 @@ const canEditLinePrice = computed(() => {
   return isAdmin.value || isContentEditor.value;
 });
 
+const canSeePurchasePrice = computed(() => isAdmin.value || isContentEditor.value);
+
 const editingNotes = ref(false);
 const notesDraft = ref('');
 const savingNotes = ref(false);
@@ -500,11 +534,27 @@ const priceDraft = ref('');
 const savingPrice = ref(false);
 const priceError = ref('');
 
+const purchaseDraft = ref('');
+
+const parseAmount = (value) => {
+  const raw = String(value ?? '').trim().replace(/\s/g, '').replace(',', '.');
+  if (raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : NaN;
+};
+
 const priceDraftPreview = computed(() => {
   const unit = Number(String(priceDraft.value).trim().replace(/\s/g, '').replace(',', '.'));
   const qty = Number(editingLine.value?.qty) || 1;
   if (!Number.isFinite(unit) || unit < 0) return 0;
   return unit * qty;
+});
+
+const marginPreview = computed(() => {
+  const purchase = parseAmount(purchaseDraft.value);
+  if (purchase == null || Number.isNaN(purchase) || purchase < 0) return null;
+  const qty = Number(editingLine.value?.qty) || 1;
+  return priceDraftPreview.value - purchase * qty;
 });
 
 const selectedCartNids = ref([]);
@@ -802,11 +852,13 @@ async function resolveProductImages(lines) {
   // --- Étape 2 : récupérer l’image de chaque produit unique. ---
   const toFetch = [];
   for (const line of lines) {
-    if (!line || line.productImage) continue;
+    if (!line) continue;
     const pid = line.productId;
     if (pid == null) continue;
-    if (productImages[pid] !== undefined) continue;
-    if (productImagesPending.has(pid)) continue;
+    const needsImage = !line.productImage && productImages[pid] === undefined;
+    const needsPurchase = productPurchasePrices[pid] === undefined;
+    if (!needsImage && !needsPurchase) continue;
+    if (productImagesPending.has(pid) || toFetch.includes(pid)) continue;
     toFetch.push(pid);
   }
   if (toFetch.length === 0) return;
@@ -819,9 +871,16 @@ async function resolveProductImages(lines) {
         const data = res.data?.rows ?? res.data ?? null;
         const product = Array.isArray(data) ? data[0] : data;
         const url = extractProductImageUrl(product || {});
-        productImages[pid] = url || '';
+        if (productImages[pid] === undefined || productImages[pid] === '') {
+          productImages[pid] = url || '';
+        }
+        const rawPurchase = product?.field_price;
+        const purchase = Array.isArray(rawPurchase) ? rawPurchase[0]?.value : rawPurchase;
+        productPurchasePrices[pid] =
+          purchase != null && purchase !== '' && !Number.isNaN(Number(purchase)) ? Number(purchase) : null;
       } catch (e) {
-        productImages[pid] = '';
+        if (productImages[pid] === undefined) productImages[pid] = '';
+        productPurchasePrices[pid] = null;
       } finally {
         productImagesPending.delete(pid);
       }
@@ -843,6 +902,8 @@ function openPriceEditModal(line) {
     unit = Number(line.lineTotal) / Number(line.qty);
   }
   priceDraft.value = unit != null && Number.isFinite(Number(unit)) ? String(unit) : '';
+  const purchase = linePurchasePrice(line);
+  purchaseDraft.value = purchase != null ? String(purchase) : '';
   priceError.value = '';
 }
 
@@ -850,6 +911,7 @@ function closePriceEditModal() {
   if (savingPrice.value) return;
   editingLine.value = null;
   priceDraft.value = '';
+  purchaseDraft.value = '';
   priceError.value = '';
 }
 
@@ -863,27 +925,41 @@ async function saveLinePrice() {
     priceError.value = 'Le prix unitaire doit être un nombre positif ou nul.';
     return;
   }
+  const purchasePrice = parseAmount(purchaseDraft.value);
+  if (purchasePrice != null && (Number.isNaN(purchasePrice) || purchasePrice < 0)) {
+    priceError.value = 'Le prix d’achat doit être un nombre positif ou nul.';
+    return;
+  }
 
   savingPrice.value = true;
   priceError.value = '';
   try {
-    const res = await updateOrderCommandeCartPrice({
+    const payload = {
       order_nid: order.value.nid,
       cart_nid: cartNid,
       prix_unitaire: unitPrice,
-    });
+    };
+    if (purchasePrice != null) {
+      payload.prix_achat = purchasePrice;
+    }
+    const res = await updateOrderCommandeCartPrice(payload);
     const data = res?.data;
     if (!data?.status) {
       throw new Error(data?.message || 'Échec de la mise à jour du prix.');
     }
 
     line.unitPrice = Number(data.prix_unitaire ?? unitPrice);
+    const productNid = data.product_nid ?? line.productId;
+    if (productNid != null && data.prix_achat !== undefined) {
+      productPurchasePrices[productNid] = data.prix_achat != null ? Number(data.prix_achat) : null;
+    }
     if (data.field_total != null) line.lineTotal = Number(data.field_total);
     if (data.quantite != null) line.qty = Number(data.quantite);
     if (data.order_total != null) order.value.total = Number(data.order_total);
 
     editingLine.value = null;
     priceDraft.value = '';
+    purchaseDraft.value = '';
   } catch (e) {
     priceError.value = e.response?.data?.message || e.message || 'Erreur réseau.';
   } finally {

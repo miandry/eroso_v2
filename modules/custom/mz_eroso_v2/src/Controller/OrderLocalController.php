@@ -1092,6 +1092,14 @@ class OrderLocalController extends ControllerBase {
       ], 422);
     }
 
+    $product = NULL;
+    if ($cart->hasField('field_product_id') && !$cart->get('field_product_id')->isEmpty()) {
+      $candidate = $cart->get('field_product_id')->entity;
+      if ($candidate instanceof Node && $candidate->bundle() === 'product' && $candidate->hasField('field_price')) {
+        $product = $candidate;
+      }
+    }
+
     try {
       $cart->set('field_price', $purchase_price);
       $this->saveNodeRevision(
@@ -1099,6 +1107,14 @@ class OrderLocalController extends ControllerBase {
         'API order_local : mise à jour prix d’achat ligne panier #' . $cart_nid . ' → ' . $purchase_price . ' Ar',
         (int) $user->id(),
       );
+      if ($product) {
+        $product->set('field_price', $purchase_price);
+        $this->saveNodeRevision(
+          $product,
+          'API order_local : prix d’achat product #' . $product->id() . ' → ' . $purchase_price . ' Ar (commande #' . $order->id() . ')',
+          (int) $user->id(),
+        );
+      }
     }
     catch (\Exception $e) {
       \Drupal::logger('mz_eroso_v2')->error('Update cart purchase price error: @msg', ['@msg' => $e->getMessage()]);
@@ -1113,6 +1129,7 @@ class OrderLocalController extends ControllerBase {
       'message' => 'Prix d’achat mis à jour.',
       'cart_nid' => $cart_nid,
       'order_nid' => (int) $order->id(),
+      'product_nid' => $product ? (int) $product->id() : NULL,
       'field_price' => $purchase_price,
     ]);
   }
