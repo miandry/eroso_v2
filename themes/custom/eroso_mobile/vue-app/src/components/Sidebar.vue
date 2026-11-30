@@ -18,7 +18,7 @@
           </div>
           <div class="min-w-0">
             <h2 class="text-sm font-bold text-gray-900 truncate">{{ username || 'Utilisateur' }}</h2>
-            <p class="text-[10px] text-gray-500 uppercase tracking-wider font-semibold">Admin Panel</p>
+            <p class="text-[10px] text-gray-500 uppercase tracking-wider font-semibold">{{ roleLabel }}</p>
             <p v-if="spaceLabel" class="text-[11px] text-blue-600 font-medium truncate mt-0.5">{{ spaceLabel }}</p>
           </div>
         </div>
@@ -180,17 +180,21 @@ const isSidebarOpen = computed(() => uiStore.isSidebarOpen);
 
 const username = localStorage.getItem('username');
 
-// Check if user has administrator role
-const isAdmin = computed(() => {
-  const rolesStr = localStorage.getItem('roles');
-  if (!rolesStr) return false;
-  
+const roles = computed(() => {
   try {
-    const roles = JSON.parse(rolesStr);
-    return Array.isArray(roles) && roles.includes('administrator');
+    const parsed = JSON.parse(localStorage.getItem('roles') || '[]');
+    return Array.isArray(parsed) ? parsed : [];
   } catch (e) {
-    return false;
+    return [];
   }
+});
+
+const isAdmin = computed(() => roles.value.includes('administrator'));
+
+const roleLabel = computed(() => {
+  if (isAdmin.value) return 'Admin Panel';
+  if (roles.value.includes('content_editor')) return 'Éditeur';
+  return 'Utilisateur';
 });
 
 const goChangeSpace = () => {
