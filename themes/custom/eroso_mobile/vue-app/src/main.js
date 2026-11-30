@@ -24,10 +24,14 @@ import OrderDetailCommande from './pages/eroso_commande/OrderDetailCommande.vue'
 import AiSettingsPage from './pages/AiSettingsPage.vue'
 import PublicCatalogPage from './pages/PublicCatalogPage.vue'
 import PublicProductPage from './pages/PublicProductPage.vue'
-import { EROSO_APP_STORAGE_KEY, getHomePathForApp } from './config/appContext'
+import FinanceDashboardPage from './pages/dashboard/FinanceDashboardPage.vue'
+import CategorySalesPage from './pages/dashboard/CategorySalesPage.vue'
+import AnomaliesPage from './pages/dashboard/AnomaliesPage.vue'
+import { EROSO_APP_STORAGE_KEY, EROSO_APPS, getHomePathForApp, clearSelectedApp, isAdminUser } from './config/appContext'
 
 const spaceBoutique = { space: 'boutique' }
 const spaceSurCommande = { space: 'sur_commande' }
+const spaceDashboard = { space: 'dashboard', requiresAdmin: true }
 
 const routes = [
   { path: '/home', component: PublicCatalogPage, name: 'public-home', meta: { public: true } },
@@ -54,6 +58,9 @@ const routes = [
   { path: '/sur-commande/product-insert', component: ProductInsertCommande, meta: spaceSurCommande },
   { path: '/sur-commande/product/:id', component: ProductDetail, meta: { space: 'sur_commande', productBundle: 'product_commande' } },
   { path: '/sur-commande', component: SurCommandeHomePage, name: 'sur-commande-home', meta: spaceSurCommande },
+  { path: '/dashboard', component: FinanceDashboardPage, meta: spaceDashboard },
+  { path: '/dashboard/categories', component: CategorySalesPage, meta: spaceDashboard },
+  { path: '/dashboard/anomalies', component: AnomaliesPage, meta: spaceDashboard },
 ]
 
 const router = createRouter({
@@ -81,6 +88,13 @@ router.beforeEach((to, from, next) => {
     return;
   }
 
+  // Space stored for a previous (admin) session but not allowed for this user.
+  if (app && EROSO_APPS[app]?.adminOnly && !isAdminUser()) {
+    clearSelectedApp();
+    next('/front-desk');
+    return;
+  }
+
   if (!app && to.path !== '/front-desk') {
     next('/front-desk');
     return;
@@ -103,17 +117,9 @@ router.beforeEach((to, from, next) => {
     return;
   }
 
-  if (to.meta.requiresAdmin) {
-    let roles = [];
-    try {
-      roles = JSON.parse(localStorage.getItem('roles') || '[]');
-    } catch {
-      roles = [];
-    }
-    if (!Array.isArray(roles) || !roles.includes('administrator')) {
-      next(getHomePathForApp(app));
-      return;
-    }
+  if (to.meta.requiresAdmin && !isAdminUser()) {
+    next(getHomePathForApp(app));
+    return;
   }
 
   next();

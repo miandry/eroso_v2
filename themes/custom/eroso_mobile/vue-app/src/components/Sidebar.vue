@@ -75,6 +75,32 @@
         </router-link>
       </div>
 
+      <div v-else-if="isDashboardSpace" class="sidebar-nav-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2">
+        <div class="px-2 py-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">Tableau de bord</div>
+
+        <router-link to="/dashboard" active-class="" exact-active-class="router-link-active" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
+          <i class="ri-line-chart-line text-lg"></i>
+          <span class="text-sm font-medium">État financier</span>
+        </router-link>
+
+        <router-link to="/dashboard/categories" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
+          <i class="ri-price-tag-3-line text-lg"></i>
+          <span class="text-sm font-medium">Ventes par catégorie</span>
+        </router-link>
+
+        <router-link to="/dashboard/anomalies" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
+          <i class="ri-alarm-warning-line text-lg"></i>
+          <span class="text-sm font-medium">Anomalies</span>
+        </router-link>
+
+        <div class="my-4 border-t border-gray-100"></div>
+        <div class="px-2 py-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">Paramètres</div>
+        <router-link to="/settings" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
+          <i class="ri-settings-3-line text-lg"></i>
+          <span class="text-sm font-medium">Réglages IA</span>
+        </router-link>
+      </div>
+
       <div v-else class="sidebar-nav-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2">
         <div class="px-2 py-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">Sur commande</div>
 
@@ -137,15 +163,19 @@
 
 <script setup>
 import { computed } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useUIStore } from '../stores/useUIStore';
 import { logout, logoutCrud } from '../services/api';
-import { clearSelectedApp, getSelectedAppMeta, getSelectedAppId, SPACE_BOUTIQUE } from '../config/appContext';
+import { clearSelectedApp, getSelectedAppMeta, getSelectedAppId, SPACE_BOUTIQUE, SPACE_DASHBOARD } from '../config/appContext';
 
 const router = useRouter();
+const route = useRoute();
 const uiStore = useUIStore();
-const spaceLabel = computed(() => getSelectedAppMeta()?.title || '');
-const isBoutiqueSpace = computed(() => getSelectedAppId() === SPACE_BOUTIQUE);
+// The selected space lives in localStorage (not reactive): re-read it on every navigation.
+const appId = computed(() => (route.fullPath, getSelectedAppId()));
+const spaceLabel = computed(() => (appId.value, getSelectedAppMeta()?.title || ''));
+const isBoutiqueSpace = computed(() => appId.value === SPACE_BOUTIQUE);
+const isDashboardSpace = computed(() => appId.value === SPACE_DASHBOARD);
 const isSidebarOpen = computed(() => uiStore.isSidebarOpen);
 
 const username = localStorage.getItem('username');

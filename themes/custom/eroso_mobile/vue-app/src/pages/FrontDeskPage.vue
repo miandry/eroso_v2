@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 flex flex-col items-center justify-center px-4 py-10 font-sans">
-    <div class="w-full max-w-2xl">
+    <div :class="['w-full', apps.length > 2 ? 'max-w-5xl' : 'max-w-2xl']">
       <div class="text-center mb-10 text-white">
         <div class="w-16 h-16 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center mx-auto mb-4 border border-white/20 shadow-xl">
           <i class="ri-building-4-line text-3xl text-white"></i>
@@ -11,7 +11,7 @@
         </p>
       </div>
 
-      <div class="grid sm:grid-cols-2 gap-4 sm:gap-6">
+      <div :class="['grid sm:grid-cols-2 gap-4 sm:gap-6', apps.length > 2 ? 'lg:grid-cols-3' : '']">
         <button
           v-for="app in apps"
           :key="app.id"
@@ -60,11 +60,11 @@
 <script setup>
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { EROSO_APPS, setSelectedAppId, getHomePathForApp } from '../config/appContext';
+import { getAvailableApps, setSelectedAppId, getHomePathForApp } from '../config/appContext';
 
 const router = useRouter();
 
-const apps = computed(() => Object.values(EROSO_APPS));
+const apps = computed(() => getAvailableApps());
 
 function choose(appId) {
   setSelectedAppId(appId);

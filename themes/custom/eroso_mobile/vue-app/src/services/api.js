@@ -273,6 +273,21 @@ export function getOrderCommandeStats(parameters = null) {
   return api.get(path);
 }
 
+/** Récapitulatif financier boutique + sur commande. params: { period, date_from, date_to } */
+export function getFinanceSummary(params = {}) {
+  return api.get('api_solutions/api/v2/mz_eroso/finance/summary', { params });
+}
+
+/** Contrôles d'anomalies : commandes, stock, catalogue. */
+export function getFinanceAnomalies() {
+  return api.get('api_solutions/api/v2/mz_eroso/finance/anomalies');
+}
+
+/** Ventes par catégorie. params: { space, date_from, date_to } */
+export function getFinanceCategories(params = {}) {
+  return api.get('api_solutions/api/v2/mz_eroso/finance/categories', { params });
+}
+
 export function getOrderLocalStats(parameters = null) {
   let path = 'api_solutions/api/v2/mz_eroso/order_local/stats';
   if (parameters) {

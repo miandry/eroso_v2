@@ -118,6 +118,30 @@ mz_eroso_v2.api.order_commande.list:
     _permission: 'access content'
   methods: [GET]
 
+mz_eroso_v2.api.finance.summary:
+  path: '/api_solutions/api/v2/mz_eroso/finance/summary'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\FinanceDashboardController::summary'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.finance.categories:
+  path: '/api_solutions/api/v2/mz_eroso/finance/categories'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\FinanceDashboardController::categories'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.finance.anomalies:
+  path: '/api_solutions/api/v2/mz_eroso/finance/anomalies'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\AnomalyController::anomalies'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
 mz_eroso_v2.api.order_commande.stats:
   path: '/api_solutions/api/v2/mz_eroso/order_commande/stats'
   defaults:

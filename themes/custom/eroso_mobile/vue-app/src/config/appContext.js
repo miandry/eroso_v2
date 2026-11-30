@@ -5,6 +5,8 @@ export const EROSO_APP_STORAGE_KEY = 'eroso_app';
 export const SPACE_BOUTIQUE = 'boutique';
 /** Order-driven flows (en construction). */
 export const SPACE_SUR_COMMANDE = 'sur_commande';
+/** Récapitulatif financier boutique + sur commande (administrateurs). */
+export const SPACE_DASHBOARD = 'dashboard';
 
 export const EROSO_APPS = {
   boutique: {
@@ -21,7 +23,31 @@ export const EROSO_APPS = {
     icon: 'ri-shopping-bag-3-line',
     accent: 'from-indigo-600 to-violet-800',
   },
+  dashboard: {
+    id: 'dashboard',
+    title: 'Tableau de bord financier',
+    description: 'Récapitulatif boutique et sur commande : CA, encaissé, coût et marge par semaine, mois ou année.',
+    icon: 'ri-line-chart-line',
+    accent: 'from-amber-500 to-orange-700',
+    adminOnly: true,
+  },
 };
+
+export function isAdminUser() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const roles = JSON.parse(localStorage.getItem('roles') || '[]');
+    return Array.isArray(roles) && roles.includes('administrator');
+  } catch {
+    return false;
+  }
+}
+
+/** Espaces visibles pour l'utilisateur courant. */
+export function getAvailableApps() {
+  const admin = isAdminUser();
+  return Object.values(EROSO_APPS).filter((app) => !app.adminOnly || admin);
+}
 
 export function getSelectedAppId() {
   if (typeof window === 'undefined') return null;
@@ -50,6 +76,9 @@ export function getHomePathForApp(appId) {
   if (appId === SPACE_SUR_COMMANDE) {
     return '/sur-commande/products';
   }
+  if (appId === SPACE_DASHBOARD) {
+    return '/dashboard';
+  }
   return '/products';
 }
 
@@ -57,6 +86,9 @@ export function getHomePathForApp(appId) {
 export function getDashboardPathForApp(appId) {
   if (appId === SPACE_SUR_COMMANDE) {
     return '/sur-commande';
+  }
+  if (appId === SPACE_DASHBOARD) {
+    return '/dashboard';
   }
   return '/statistics';
 }

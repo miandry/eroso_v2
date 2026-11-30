@@ -467,6 +467,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useUIStore } from '../stores/useUIStore';
 import { getOrderLocalList, getOrderLocalStats, cancelOrderLocal, updateOrderLocalStatus, updateOrderLocalCartPrice, updateOrderLocalCartPurchasePrice, updateOrderLocalCartQuantity, updateOrderLocalTotal, deleteOrderLocalCartLine, getDetail, saveItem } from '../services/api';
 import { useProductStore } from '../stores/useProductStore';
@@ -482,6 +483,7 @@ import {
 } from './orderLocalShared';
 import BottomNav from '../components/BottomNav.vue';
 
+const route = useRoute();
 const uiStore = useUIStore();
 const productStore = useProductStore();
 
@@ -500,7 +502,7 @@ const toYmd = (date) => {
 const dateFrom = ref('');
 const dateTo = ref('');
 const activeDatePreset = ref('all');
-const searchQuery = ref('');
+const searchQuery = ref(typeof route.query.search === 'string' ? route.query.search : '');
 const loading = ref(false);
 const loadingMore = ref(false);
 const selectedOrder = ref(null);
