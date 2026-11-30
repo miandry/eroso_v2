@@ -84,54 +84,24 @@ export function workflowIndex(status) {
 }
 
 /**
- * Passage autorisé dans le flux : étape suivante +1, ou annuler si pas déjà annulé.
- * L’application réelle de « annuler » exige en plus le rôle admin
- * (voir canApplyStatusTransition).
- *
- * Exception : `en_livraison` peut être appliqué depuis n’importe quel autre
- * statut du flux (y compris `payer_recue`) afin d’autoriser une remise en
- * livraison après coup. La seule contrainte restante est qu’on ne passe pas
- * depuis `annuler` (commande annulée) ni depuis `en_livraison` (statut déjà
- * appliqué).
+ * Statuts libres : n’importe quel statut connu peut être choisi directement,
+ * quel que soit le statut actuel (y compris depuis « annuler »).
  */
 export function isStatusTransitionAllowed(current, next) {
-  if (!current || !next) return false;
-  if (next === STATUS_ANNULER) {
-    return current !== STATUS_ANNULER;
-  }
-  if (next === 'en_livraison') {
-    return current !== 'en_livraison' && current !== STATUS_ANNULER;
-  }
-  const i = workflowIndex(current);
-  const j = workflowIndex(next);
-  if (i < 0 || j < 0) return false;
-  return j === i + 1;
+  if (!next || !isKnownOrderStatus(next)) return false;
+  return current !== next;
 }
 
 /**
  * Statuts nécessitant le rôle administrator pour être appliqués :
- *  - `draft`        : retour arrière au début du flux.
+ *  - `draft`        : retour au brouillon.
  *  - `payer_recue`  : confirmation du paiement final.
  */
 export const ADMIN_ONLY_STATUSES = new Set(['draft', 'payer_recue']);
 
-/**
- * Transition autorisée pour l’utilisateur courant.
- *
- * - `annuler` reste ouvert à tout utilisateur connecté (interdit seulement si
- *   la commande est déjà annulée, via isStatusTransitionAllowed()).
- * - `draft` (retour au brouillon) et `payer_recue` (paiement reçu) sont
- *   réservés aux administrateurs. Pour `draft`, l’admin peut revenir depuis
- *   n’importe quel statut (sauf s’il est déjà sur draft).
- */
+/** Transition autorisée pour l’utilisateur courant (rôle seulement, pas d’ordre imposé). */
 export function canApplyStatusTransition(current, next, isAdministrator) {
-  if (ADMIN_ONLY_STATUSES.has(next)) {
-    if (!isAdministrator) return false;
-    if (next === 'draft') {
-      return Boolean(current) && current !== 'draft';
-    }
-    return isStatusTransitionAllowed(current, next);
-  }
+  if (ADMIN_ONLY_STATUSES.has(next) && !isAdministrator) return false;
   return isStatusTransitionAllowed(current, next);
 }
 
@@ -271,6 +241,15 @@ export function normalizeCartLines(raw) {
     }
     const lt =
       lineTotal != null && lineTotal !== '' && !Number.isNaN(Number(lineTotal)) ? Number(lineTotal) : null;
+    let unitPrice = scalarField(item.field_prix_unitaire);
+    if (unitPrice == null && item.field_prix_unitaire != null && !Array.isArray(item.field_prix_unitaire)) {
+      unitPrice = item.field_prix_unitaire;
+    }
+    if ((unitPrice == null || unitPrice === '') && lt != null && q != null && q > 0) {
+      unitPrice = lt / q;
+    }
+    const up =
+      unitPrice != null && unitPrice !== '' && !Number.isNaN(Number(unitPrice)) ? Number(unitPrice) : null;
     let cartStatus = String(scalarField(item.field_status_cart_commande) || '').trim();
     if (!cartStatus && CART_STATUS_WORKFLOW.length) {
       cartStatus = CART_STATUS_WORKFLOW[0];
@@ -280,6 +259,7 @@ export function normalizeCartLines(raw) {
       nid,
       title,
       qty: q,
+      unitPrice: up,
       lineTotal: lt,
       cartStatus,
       productId,

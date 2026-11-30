@@ -212,6 +212,134 @@ class OrderCommandeApiController extends ControllerBase {
   }
 
   /**
+   * Met à jour le prix unitaire d'une ligne cart_commande (admin only).
+   * Recalcule le total ligne et le total order_commande.
+   *
+   * POST JSON: order_nid, cart_nid, prix_unitaire, token?
+   */
+  public function updateCartPrice(Request $request) {
+    if ($request->getMethod() !== 'POST') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'POST required'], 405);
+    }
+
+    $body = json_decode($request->getContent(), TRUE);
+    if (empty($body) || empty($body['order_nid']) || empty($body['cart_nid']) || !isset($body['prix_unitaire'])) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'order_nid, cart_nid et prix_unitaire sont requis',
+      ], 400);
+    }
+
+    $user = $this->authenticateTransferRequest($request, $body);
+    if (!$user) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Non autorisé'], 401);
+    }
+    $roles = $user->getRoles();
+    if (!in_array('administrator', $roles, TRUE) && !in_array('content_editor', $roles, TRUE)) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Accès non autorisé pour modifier le prix.',
+      ], 403);
+    }
+
+    $prix_unitaire = (float) $body['prix_unitaire'];
+    if ($prix_unitaire < 0) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Le prix unitaire doit être positif ou nul.',
+      ], 422);
+    }
+
+    $order = Node::load((int) $body['order_nid']);
+    if (!$order || $order->bundle() !== 'order_commande') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Commande introuvable'], 404);
+    }
+
+    $order_status = $order->hasField('field_status_commande')
+      ? (string) ($order->get('field_status_commande')->value ?? '')
+      : '';
+    if ($order_status === 'annuler') {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Commande annulée : édition impossible.',
+      ], 422);
+    }
+
+    $cart_nid = (int) $body['cart_nid'];
+    $cart = Node::load($cart_nid);
+    if (!$cart || $cart->bundle() !== 'cart_commande') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Ligne panier introuvable'], 404);
+    }
+
+    $cart_ids = [];
+    if ($order->hasField('field_carts')) {
+      foreach ($order->get('field_carts') as $ref) {
+        $target = (int) ($ref->target_id ?? 0);
+        if ($target > 0) {
+          $cart_ids[] = $target;
+        }
+      }
+    }
+    if (!in_array($cart_nid, $cart_ids, TRUE)) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Cette ligne n’appartient pas à la commande spécifiée.',
+      ], 422);
+    }
+
+    $quantity = 1;
+    if ($cart->hasField('field_quantite')) {
+      $quantity = max(1, (int) ($cart->get('field_quantite')->value ?? 1));
+    }
+    $line_total = $prix_unitaire * $quantity;
+
+    try {
+      if ($cart->hasField('field_prix_unitaire')) {
+        $cart->set('field_prix_unitaire', $prix_unitaire);
+      }
+      if ($cart->hasField('field_price')) {
+        $cart->set('field_price', $prix_unitaire);
+      }
+      if ($cart->hasField('field_total')) {
+        $cart->set('field_total', $line_total);
+      }
+      $this->saveNodeRevision(
+        $cart,
+        'API order_commande : mise à jour prix unitaire ligne #' . $cart_nid . ' → ' . $prix_unitaire . ' Ar',
+        (int) $user->id(),
+      );
+
+      $this->recomputeOrderCommandeTotal($order);
+      $order_total = $order->hasField('field_total')
+        ? (float) ($order->get('field_total')->value ?? 0)
+        : $line_total;
+      $this->saveNodeRevision(
+        $order,
+        'API order_commande : recalcul total #' . $order->id() . ' → ' . $order_total . ' Ar',
+        (int) $user->id(),
+      );
+    }
+    catch (\Exception $e) {
+      \Drupal::logger('mz_eroso_v2')->error('Update order_commande cart price: @msg', ['@msg' => $e->getMessage()]);
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Erreur serveur: ' . $e->getMessage(),
+      ], 500);
+    }
+
+    return new JsonResponse([
+      'status' => TRUE,
+      'message' => 'Prix mis à jour.',
+      'cart_nid' => $cart_nid,
+      'order_nid' => (int) $order->id(),
+      'prix_unitaire' => $prix_unitaire,
+      'quantite' => $quantity,
+      'field_total' => $line_total,
+      'order_total' => $order_total,
+    ]);
+  }
+
+  /**
    * Transfère des lignes cart_commande vers le catalogue product (+ stock in).
    *
    * POST JSON:

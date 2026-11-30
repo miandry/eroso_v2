@@ -886,6 +886,137 @@ class OrderLocalController extends ControllerBase {
   }
 
   /**
+   * Update the order_local field_total (admin only).
+   *
+   * If the order has exactly one cart line, sync that line's unit price and
+   * line total so the detail view stays consistent.
+   *
+   * Expected POST body:
+   * {
+   *   "token": "...",
+   *   "order_nid": 123,
+   *   "field_total": 35000
+   * }
+   */
+  public function updateOrderTotal(Request $request) {
+    if ($request->getMethod() !== 'POST') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'POST required'], 405);
+    }
+
+    $body = json_decode($request->getContent(), TRUE);
+    if (empty($body) || empty($body['order_nid']) || !isset($body['field_total']) || !is_numeric($body['field_total'])) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'order_nid et field_total sont requis',
+      ], 400);
+    }
+
+    $user = $this->authenticateRequest($request, $body);
+    if (!$user) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Non autorisé'], 401);
+    }
+    if (!in_array('administrator', $user->getRoles(), TRUE)) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Seuls les administrateurs peuvent modifier le total.',
+      ], 403);
+    }
+
+    $order_total = (float) $body['field_total'];
+    if ($order_total < 0) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Le total doit être positif ou nul.',
+      ], 422);
+    }
+
+    $order = Node::load((int) $body['order_nid']);
+    if (!$order || $order->bundle() !== 'order_local') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Commande introuvable'], 404);
+    }
+
+    $current_status = $order->hasField('field_status_commande')
+      ? (string) ($order->get('field_status_commande')->value ?? '')
+      : '';
+    if ($current_status === 'annuler') {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Commande annulée : édition impossible.',
+      ], 422);
+    }
+
+    $cart_ids = [];
+    if ($order->hasField('field_carts')) {
+      foreach ($order->get('field_carts') as $ref) {
+        $target = (int) ($ref->target_id ?? 0);
+        if ($target > 0) {
+          $cart_ids[] = $target;
+        }
+      }
+    }
+
+    $synced_cart = NULL;
+    try {
+      // Single-line sale: keep line unit price / line total aligned with order total.
+      if (count($cart_ids) === 1) {
+        $cart = Node::load($cart_ids[0]);
+        if ($cart && $cart->bundle() === 'cart') {
+          $quantity = 1;
+          if ($cart->hasField('field_quantite')) {
+            $quantity = max(1, (int) ($cart->get('field_quantite')->value ?? 1));
+          }
+          $unit_price = $quantity > 0 ? ($order_total / $quantity) : $order_total;
+          if ($cart->hasField('field_prix_unitaire')) {
+            $cart->set('field_prix_unitaire', $unit_price);
+          }
+          if ($cart->hasField('field_total')) {
+            $cart->set('field_total', $order_total);
+          }
+          $this->saveNodeRevision(
+            $cart,
+            'API order_local : sync ligne #' . $cart->id() . ' après total commande → ' . $order_total . ' Ar',
+            (int) $user->id(),
+          );
+          $synced_cart = [
+            'cart_nid' => (int) $cart->id(),
+            'quantite' => $quantity,
+            'prix_unitaire' => $unit_price,
+            'field_total' => $order_total,
+          ];
+        }
+      }
+
+      if ($order->hasField('field_total')) {
+        $order->set('field_total', $order_total);
+        $this->saveNodeRevision(
+          $order,
+          'API order_local : mise à jour total commande #' . $order->id() . ' → ' . $order_total . ' Ar',
+          (int) $user->id(),
+        );
+      }
+    }
+    catch (\Exception $e) {
+      \Drupal::logger('mz_eroso_v2')->error('Update order total error: @msg', ['@msg' => $e->getMessage()]);
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Erreur serveur: ' . $e->getMessage(),
+      ], 500);
+    }
+
+    $response = [
+      'status' => TRUE,
+      'message' => 'Total mis à jour.',
+      'order_nid' => (int) $order->id(),
+      'order_total' => $order_total,
+      'field_total' => $order_total,
+    ];
+    if ($synced_cart) {
+      $response['synced_cart'] = $synced_cart;
+    }
+    return new JsonResponse($response);
+  }
+
+  /**
    * Update the purchase price of a cart line belonging to an order_local.
    * Administrator only. This does not change the order total.
    */

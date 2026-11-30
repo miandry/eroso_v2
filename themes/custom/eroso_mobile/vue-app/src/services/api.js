@@ -5,7 +5,8 @@ const isLocal = typeof window !== 'undefined' &&
     window.location.hostname.endsWith('.local') ||
     window.location.hostname.includes('127.0.0.1'));
 
-const BASE_URL_LOCAL = 'http://eroso.local';
+// Same origin as the page so the MAMP port (e.g. :8888) is kept.
+const BASE_URL_LOCAL = typeof window !== 'undefined' ? window.location.origin : 'http://eroso.local:8888';
 const BASE_URL_ONLINE = 'https://eroso-madagascar.com';
 const BASE_URL_TEST = 'https://eroso-test.platforme.site';
 
@@ -146,6 +147,13 @@ export function updateOrderLocalStatus(payload) {
 export function updateOrderLocalCartPrice(payload) {
   // payload example: { order_nid: 123, cart_nid: 456, prix_unitaire: 7500, token: '...' }
   return api.post('/api/v2/order-local/update-cart-price', payload);
+}
+
+// mz_eroso_v2 - update order_local field_total (admin only).
+// If the order has a single cart line, that line's unit price/total are synced.
+export function updateOrderLocalTotal(payload) {
+  // payload example: { order_nid: 123, field_total: 35000, token: '...' }
+  return api.post('/api/v2/order-local/update-total', payload);
 }
 
 // Update a cart line's purchase price without changing the order total.
@@ -293,6 +301,15 @@ export function transferOrderCommandeToBoutique(data) {
     token: data.token || localStorage.getItem('token') || '',
   };
   return api.post('/api/v2/order-commande/transfer-to-boutique', payload);
+}
+
+/** Met à jour le prix unitaire d'une ligne cart_commande (admin only). */
+export function updateOrderCommandeCartPrice(payload) {
+  // payload: { order_nid, cart_nid, prix_unitaire, token? }
+  return api.post('/api/v2/order-commande/update-cart-price', {
+    ...payload,
+    token: payload.token || localStorage.getItem('token') || '',
+  });
 }
 
 /**

@@ -53,11 +53,19 @@
         <div id="vue-app"></div>
       </main>
     </div>
-    <script src="/themes/custom/eroso_mobile/dist/app.js"></script>
+    <script src="/themes/custom/eroso_mobile/dist/app.js?v=3a25e42922"></script>
     <script>
       if ('serviceWorker' in navigator) {
+        var hadController = !!navigator.serviceWorker.controller;
+        var reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (!hadController || reloaded) return;
+          reloaded = true;
+          window.location.reload();
+        });
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('/themes/custom/eroso_mobile/dist/sw.js', { scope: '/' })
+            .then((registration) => registration.update())
             .catch(() => {});
         });
       }

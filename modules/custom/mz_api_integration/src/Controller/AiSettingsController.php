@@ -96,41 +96,58 @@ class AiSettingsController extends ControllerBase {
   }
 
   /**
-   * Auth token (cookie, Bearer, body).
+   * Auth token (Bearer / header / query / body preferred over cookie).
+   *
+   * Tries each candidate until one validates so a stale auth_token cookie
+   * cannot shadow a valid localStorage Bearer/?token= (common in production).
    */
   private function authenticateRequest(Request $request, $body = NULL) {
-    $token = $request->cookies->get('auth_token');
-    if (!$token) {
-      $auth_header = $request->headers->get('Authorization');
-      if ($auth_header && preg_match('/Bearer\s+(.+)/i', $auth_header, $matches)) {
-        $token = trim($matches[1]);
-      }
-    }
-    if (!$token) {
-      $token = $request->headers->get('X-Auth-Token');
-      if (is_string($token)) {
-        $token = trim($token);
-      }
-      else {
-        $token = NULL;
-      }
-    }
-    if (!$token && $request->query->has('token')) {
-      $token = trim((string) $request->query->get('token'));
-    }
-    if (!$token && is_array($body) && !empty($body['token'])) {
-      $token = $body['token'];
-    }
-    if (!$token && $request->request->has('token')) {
-      $token = $request->request->get('token');
-    }
-    if (!$token || $token === '') {
-      return NULL;
-    }
     if (!\Drupal::hasService('api_solutions.api_crud')) {
       return NULL;
     }
-    return \Drupal::service('api_solutions.api_crud')->validateBearerToken($token);
+
+    $candidates = [];
+
+    $auth_header = $request->headers->get('Authorization');
+    if ($auth_header && preg_match('/Bearer\s+(.+)/i', $auth_header, $matches)) {
+      $candidates[] = trim($matches[1]);
+    }
+
+    $header_token = $request->headers->get('X-Auth-Token');
+    if (is_string($header_token) && $header_token !== '') {
+      $candidates[] = trim($header_token);
+    }
+
+    if ($request->query->has('token')) {
+      $candidates[] = trim((string) $request->query->get('token'));
+    }
+
+    if (is_array($body) && !empty($body['token'])) {
+      $candidates[] = (string) $body['token'];
+    }
+
+    if ($request->request->has('token')) {
+      $candidates[] = (string) $request->request->get('token');
+    }
+
+    $cookie_token = $request->cookies->get('auth_token');
+    if (is_string($cookie_token) && $cookie_token !== '') {
+      $candidates[] = $cookie_token;
+    }
+
+    $candidates = array_values(array_unique(array_filter($candidates, static function ($t) {
+      return is_string($t) && $t !== '';
+    })));
+
+    $service = \Drupal::service('api_solutions.api_crud');
+    foreach ($candidates as $token) {
+      $user = $service->validateBearerToken($token);
+      if ($user) {
+        return $user;
+      }
+    }
+
+    return NULL;
   }
 
 }

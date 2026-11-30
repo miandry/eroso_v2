@@ -144,14 +144,24 @@
                   <i v-else class="ri-image-2-line text-gray-400 text-xl"></i>
                 </div>
                 <div class="flex-1 min-w-0 grid grid-cols-[1fr_auto_auto] gap-x-2 gap-y-0.5 items-baseline text-xs text-gray-700">
-                  <span class="min-w-0 font-medium leading-snug break-words">
-                    {{ line.productTitle || line.title }}
+                  <span class="min-w-0 font-medium leading-snug break-words flex items-center gap-1">
+                    <span class="min-w-0 break-words">{{ line.productTitle || line.title }}</span>
                   </span>
                   <span class="tabular-nums text-gray-500 text-right whitespace-nowrap">
                     {{ line.qty != null ? `×${line.qty}` : '' }}
                   </span>
-                  <span class="font-semibold text-gray-900 tabular-nums text-right whitespace-nowrap">
+                  <span class="font-semibold text-gray-900 tabular-nums text-right whitespace-nowrap inline-flex items-center gap-1 justify-end">
                     <template v-if="line.lineTotal != null">{{ formatPrice(line.lineTotal) }} Ar</template>
+                    <button
+                      v-if="canEditLinePrice && lineCartNid(line)"
+                      type="button"
+                      class="shrink-0 inline-flex items-center gap-0.5 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100"
+                      title="Modifier le prix"
+                      @click="openPriceEditModal(line)"
+                    >
+                      <i class="ri-pencil-line text-xs"></i>
+                      Prix
+                    </button>
                   </span>
                 </div>
               </div>
@@ -164,9 +174,21 @@
                 >
                   {{ cartStatusLabel(line.cartStatus) }}
                 </span>
+                <span v-if="line.unitPrice != null" class="text-[10px] text-gray-500 tabular-nums">
+                  {{ formatPrice(line.unitPrice) }} Ar/u
+                </span>
                 <span v-if="line.productId" class="text-[10px] text-gray-400 font-mono">
                   product_commande #{{ line.productId }}
                 </span>
+                <button
+                  v-if="canEditLinePrice && lineCartNid(line)"
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
+                  @click="openPriceEditModal(line)"
+                >
+                  <i class="ri-pencil-line"></i>
+                  Modifier prix
+                </button>
                 <label
                   v-if="canTransferToBoutique && line.nid && isLineTransferable(line)"
                   class="inline-flex items-center gap-1.5 text-[11px] text-indigo-700 ml-auto"
@@ -234,7 +256,8 @@
 
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
           <div>
-            <h2 class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">Flux des statuts (commande)</h2>
+            <h2 class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">Statut de la commande</h2>
+            <p class="text-[11px] text-gray-500 mb-3">Choisissez directement le statut voulu.</p>
           <p
             v-if="isLegacyOrderStatus(order.status)"
             class="text-[11px] text-indigo-900 bg-indigo-50 rounded-xl px-3 py-2 mb-4"
@@ -244,10 +267,10 @@
           <p v-if="saveError" class="mb-3 text-sm text-red-700">{{ saveError }}</p>
 
           <p v-if="order.status === 'annuler'" class="text-sm text-red-800 bg-red-50 rounded-xl px-3 py-2 mb-4">
-            Cette commande est annulée. Aucune autre évolution de statut.
+            Cette commande est annulée. Choisissez un statut ci-dessous pour la réactiver.
           </p>
           <p v-else-if="unknownWorkflowStatus" class="text-xs text-amber-900 bg-amber-50 rounded-xl px-3 py-2 mb-4">
-            Statut « {{ order.status }} » hors flux habituel. Utilisez le bouton « Annuler la commande » ou corrigez le statut dans Drupal.
+            Statut actuel « {{ order.status }} » inconnu. Choisissez un statut ci-dessous.
           </p>
 
           <div v-if="showMainOrderWorkflow" class="grid grid-cols-2 gap-2">
@@ -267,11 +290,11 @@
               @click="applyStatus(step.value)"
             >
               <span class="block leading-snug">{{ step.label }}</span>
-              <span v-if="step.isCurrent" class="block text-[9px] font-semibold opacity-90 mt-0.5">Étape actuelle</span>
+              <span v-if="step.isCurrent" class="block text-[9px] font-semibold opacity-90 mt-0.5">Statut actuel</span>
               <span
-                v-else-if="step.isNext"
-                class="block text-[9px] font-semibold opacity-90 mt-0.5 text-indigo-800"
-              >Cliquez pour valider cette étape</span>
+                v-else-if="step.adminOnly && !isAdmin"
+                class="block text-[9px] font-semibold opacity-90 mt-0.5"
+              >Réservé admin</span>
             </button>
           </div>
 
@@ -290,20 +313,101 @@
           </div>
           </div>
 
-          <p v-if="saving || savingCart != null || savingNotes" class="mt-3 text-xs text-gray-500 flex items-center gap-2">
+          <p v-if="saving || savingCart != null || savingNotes || savingPrice" class="mt-3 text-xs text-gray-500 flex items-center gap-2">
             <i class="ri-loader-4-line animate-spin"></i>
-            {{ savingCart != null ? 'Mise à jour d’une ligne…' : savingNotes ? 'Enregistrement des notes…' : 'Enregistrement…' }}
+            {{
+              savingPrice
+                ? 'Mise à jour du prix…'
+                : savingCart != null
+                  ? 'Mise à jour d’une ligne…'
+                  : savingNotes
+                    ? 'Enregistrement des notes…'
+                    : 'Enregistrement…'
+            }}
           </p>
         </div>
       </template>
     </main>
+
+    <!-- Edit line price modal (admin) -->
+    <div
+      v-if="editingLine"
+      class="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+      @click.self="closePriceEditModal"
+    >
+      <form
+        class="w-full max-w-md rounded-xl bg-white shadow-xl"
+        @submit.prevent="saveLinePrice"
+        @keyup.esc="closePriceEditModal"
+      >
+        <div class="flex items-center justify-between border-b border-gray-200 px-5 py-4">
+          <div class="min-w-0">
+            <h2 class="text-base font-bold text-gray-900">Modifier le prix</h2>
+            <p class="truncate text-xs text-gray-500">
+              {{ editingLine.productTitle || editingLine.title }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="p-1 text-gray-400 hover:text-gray-700 disabled:opacity-50"
+            aria-label="Fermer"
+            :disabled="savingPrice"
+            @click="closePriceEditModal"
+          >
+            <i class="ri-close-line text-xl"></i>
+          </button>
+        </div>
+
+        <div class="space-y-4 p-5">
+          <p class="text-xs text-gray-500">
+            Quantité : <span class="font-semibold text-gray-800">{{ editingLine.qty ?? 1 }}</span>
+          </p>
+          <label class="block text-sm font-medium text-gray-700">
+            Prix unitaire (Ar)
+            <input
+              v-model="priceDraft"
+              type="number"
+              min="0"
+              step="1"
+              required
+              class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              :disabled="savingPrice"
+            />
+          </label>
+          <p class="text-sm text-gray-600">
+            Total ligne :
+            <span class="font-bold text-indigo-600">{{ formatPrice(priceDraftPreview) }} Ar</span>
+          </p>
+          <p v-if="priceError" class="text-sm text-red-600">{{ priceError }}</p>
+        </div>
+
+        <div class="flex justify-end gap-2 border-t border-gray-200 px-5 py-4">
+          <button
+            type="button"
+            class="rounded-lg bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50"
+            :disabled="savingPrice"
+            @click="closePriceEditModal"
+          >
+            Annuler
+          </button>
+          <button
+            type="submit"
+            class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            :disabled="savingPrice"
+          >
+            <i v-if="savingPrice" class="ri-loader-4-line animate-spin"></i>
+            {{ savingPrice ? 'Enregistrement…' : 'Enregistrer' }}
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, watch, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getDetail, saveItem, transferOrderCommandeToBoutique } from '../../services/api';
+import { getDetail, saveItem, transferOrderCommandeToBoutique, updateOrderCommandeCartPrice } from '../../services/api';
 import { proxyImage } from '../../services/image';
 import {
   normalizeOrderRow,
@@ -380,10 +484,28 @@ const canEditNotes = computed(() => {
   return isAdmin.value || isContentEditor.value;
 });
 
+/** Prix ligne : mêmes droits que notes / transfert (admin + content_editor). */
+const canEditLinePrice = computed(() => {
+  if (!order.value || order.value.status === 'annuler') return false;
+  return isAdmin.value || isContentEditor.value;
+});
+
 const editingNotes = ref(false);
 const notesDraft = ref('');
 const savingNotes = ref(false);
 const notesError = ref('');
+
+const editingLine = ref(null);
+const priceDraft = ref('');
+const savingPrice = ref(false);
+const priceError = ref('');
+
+const priceDraftPreview = computed(() => {
+  const unit = Number(String(priceDraft.value).trim().replace(/\s/g, '').replace(',', '.'));
+  const qty = Number(editingLine.value?.qty) || 1;
+  if (!Number.isFinite(unit) || unit < 0) return 0;
+  return unit * qty;
+});
 
 const selectedCartNids = ref([]);
 /** Quantité à transférer par cart_nid (défaut = qty restante de la ligne). */
@@ -540,10 +662,7 @@ const unknownWorkflowStatus = computed(() => {
   return !isKnownOrderStatus(s);
 });
 
-const showMainOrderWorkflow = computed(() => {
-  if (!order.value || order.value.status === 'annuler') return false;
-  return workflowIndex(order.value.status) >= 0;
-});
+const showMainOrderWorkflow = computed(() => Boolean(order.value));
 
 /** Après réception à Mada (ou ancien flux), afficher le suivi par ligne. */
 const showCartLineWorkflow = computed(() => {
@@ -554,26 +673,17 @@ const showCartLineWorkflow = computed(() => {
 });
 
 const workflowSteps = computed(() => {
-  if (!order.value || order.value.status === 'annuler') return [];
+  if (!order.value) return [];
   const cur = order.value.status;
-  const curIdx = workflowIndex(cur);
 
-  return STATUS_WORKFLOW.map((value, idx) => {
-    const isCurrent = value === cur;
-    const isPast = curIdx >= 0 && idx < curIdx;
-    const isNext = curIdx >= 0 && idx === curIdx + 1;
-    const clickable =
-      !saving.value && canApplyStatusTransition(cur, value, isAdmin.value);
-    return {
-      value,
-      label: statusLabel(value),
-      stepNo: idx + 1,
-      isCurrent,
-      isPast,
-      isNext,
-      clickable,
-    };
-  });
+  return STATUS_WORKFLOW.map((value, idx) => ({
+    value,
+    label: statusLabel(value),
+    stepNo: idx + 1,
+    isCurrent: value === cur,
+    adminOnly: ADMIN_ONLY_STATUSES.has(value),
+    clickable: !saving.value && canApplyStatusTransition(cur, value, isAdmin.value),
+  }));
 });
 
 function formatPrice(v) {
@@ -670,6 +780,18 @@ async function resolveProductImages(lines) {
             const n = Number(cart.field_total);
             if (!Number.isNaN(n)) line.lineTotal = n;
           }
+          if (line.unitPrice == null && cart.field_prix_unitaire != null && cart.field_prix_unitaire !== '') {
+            const n = Number(cart.field_prix_unitaire);
+            if (!Number.isNaN(n)) line.unitPrice = n;
+          }
+          if (
+            line.unitPrice == null &&
+            line.lineTotal != null &&
+            line.qty != null &&
+            Number(line.qty) > 0
+          ) {
+            line.unitPrice = Number(line.lineTotal) / Number(line.qty);
+          }
         }
       } catch (e) {
         // Ligne toujours affichable sans image/détails.
@@ -705,6 +827,68 @@ async function resolveProductImages(lines) {
       }
     }),
   );
+}
+
+function lineCartNid(line) {
+  if (!line) return null;
+  const id = line.nid ?? line.id ?? line.target_id ?? null;
+  return id != null && id !== '' ? id : null;
+}
+
+function openPriceEditModal(line) {
+  if (!canEditLinePrice.value || !lineCartNid(line)) return;
+  editingLine.value = line;
+  let unit = line.unitPrice;
+  if (unit == null && line.lineTotal != null && line.qty != null && Number(line.qty) > 0) {
+    unit = Number(line.lineTotal) / Number(line.qty);
+  }
+  priceDraft.value = unit != null && Number.isFinite(Number(unit)) ? String(unit) : '';
+  priceError.value = '';
+}
+
+function closePriceEditModal() {
+  if (savingPrice.value) return;
+  editingLine.value = null;
+  priceDraft.value = '';
+  priceError.value = '';
+}
+
+async function saveLinePrice() {
+  const line = editingLine.value;
+  const cartNid = lineCartNid(line);
+  if (!canEditLinePrice.value || cartNid == null || !order.value || savingPrice.value) return;
+
+  const unitPrice = Number(String(priceDraft.value).trim().replace(/\s/g, '').replace(',', '.'));
+  if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+    priceError.value = 'Le prix unitaire doit être un nombre positif ou nul.';
+    return;
+  }
+
+  savingPrice.value = true;
+  priceError.value = '';
+  try {
+    const res = await updateOrderCommandeCartPrice({
+      order_nid: order.value.nid,
+      cart_nid: cartNid,
+      prix_unitaire: unitPrice,
+    });
+    const data = res?.data;
+    if (!data?.status) {
+      throw new Error(data?.message || 'Échec de la mise à jour du prix.');
+    }
+
+    line.unitPrice = Number(data.prix_unitaire ?? unitPrice);
+    if (data.field_total != null) line.lineTotal = Number(data.field_total);
+    if (data.quantite != null) line.qty = Number(data.quantite);
+    if (data.order_total != null) order.value.total = Number(data.order_total);
+
+    editingLine.value = null;
+    priceDraft.value = '';
+  } catch (e) {
+    priceError.value = e.response?.data?.message || e.message || 'Erreur réseau.';
+  } finally {
+    savingPrice.value = false;
+  }
 }
 
 function startEditNotes() {

@@ -243,8 +243,38 @@
               </p>
             </div>
             <div>
-              <span class="text-xs font-semibold text-gray-500 uppercase">Total</span>
-              <p class="text-lg font-bold text-blue-600 mt-1">{{ formatPrice(selectedOrder.field_total) }} Ar</p>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-gray-500 uppercase">Total</span>
+                <button v-if="canEditTotal && !editingTotal" type="button"
+                  class="text-xs font-semibold text-blue-600 hover:text-blue-800" @click="startEditTotal">
+                  Modifier
+                </button>
+              </div>
+              <template v-if="!editingTotal">
+                <p class="text-lg font-bold text-blue-600 mt-1">{{ formatPrice(selectedOrder.field_total) }} Ar</p>
+              </template>
+              <div v-else class="mt-1 space-y-2">
+                <div class="flex items-center gap-2">
+                  <input v-model="totalDraft" type="number" min="0" step="1"
+                    class="w-full text-sm text-gray-800 border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="Total (Ar)" :disabled="savingTotal" @keyup.enter="saveOrderTotal" />
+                  <span class="text-sm font-semibold text-gray-500 shrink-0">Ar</span>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+                    :disabled="savingTotal" @click="saveOrderTotal">
+                    <i v-if="savingTotal" class="ri-loader-4-line animate-spin mr-1"></i>
+                    Enregistrer
+                  </button>
+                  <button type="button"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-100 text-gray-800 hover:bg-gray-200"
+                    :disabled="savingTotal" @click="cancelEditTotal">
+                    Annuler
+                  </button>
+                </div>
+                <p v-if="totalError" class="text-xs text-red-600">{{ totalError }}</p>
+              </div>
             </div>
           </div>
 
@@ -429,7 +459,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { useUIStore } from '../stores/useUIStore';
-import { getOrderLocalList, getOrderLocalStats, cancelOrderLocal, updateOrderLocalStatus, updateOrderLocalCartPrice, updateOrderLocalCartPurchasePrice, updateOrderLocalCartQuantity, deleteOrderLocalCartLine, getDetail, saveItem } from '../services/api';
+import { getOrderLocalList, getOrderLocalStats, cancelOrderLocal, updateOrderLocalStatus, updateOrderLocalCartPrice, updateOrderLocalCartPurchasePrice, updateOrderLocalCartQuantity, updateOrderLocalTotal, deleteOrderLocalCartLine, getDetail, saveItem } from '../services/api';
 import { useProductStore } from '../stores/useProductStore';
 import { proxyImage } from '../services/image';
 import { extractProductImageUrl } from './eroso_commande/orderCommandeShared';
@@ -481,6 +511,12 @@ const notesDraft = ref('');
 const savingNotes = ref(false);
 const notesError = ref('');
 
+// Order total (field_total) in detail modal
+const editingTotal = ref(false);
+const totalDraft = ref('');
+const savingTotal = ref(false);
+const totalError = ref('');
+
 const currentPage = ref(0);
 const hasMore = ref(true);
 const totalOrders = ref(0);
@@ -507,6 +543,11 @@ const canChangeStatus = computed(() => isAdmin.value || isContentEditor.value);
 
 const canEditNotes = computed(() => {
   if (!canChangeStatus.value || !selectedOrder.value) return false;
+  return getStatus(selectedOrder.value.field_status_local) !== 'annuler';
+});
+
+const canEditTotal = computed(() => {
+  if (!isAdmin.value || !selectedOrder.value) return false;
   return getStatus(selectedOrder.value.field_status_local) !== 'annuler';
 });
 
@@ -874,6 +915,77 @@ const cancelEditNotes = () => {
   notesError.value = '';
 };
 
+const startEditTotal = () => {
+  if (!canEditTotal.value || !selectedOrder.value) return;
+  totalError.value = '';
+  const current = toNumberOrNull(readScalar(selectedOrder.value.field_total));
+  totalDraft.value = current != null ? String(current) : '';
+  editingTotal.value = true;
+};
+
+const cancelEditTotal = () => {
+  editingTotal.value = false;
+  totalDraft.value = '';
+  totalError.value = '';
+};
+
+const saveOrderTotal = async () => {
+  if (!selectedOrder.value || savingTotal.value || !canEditTotal.value) return;
+  const orderNid = selectedOrder.value.nid;
+  if (orderNid == null) return;
+
+  const total = Number(String(totalDraft.value).trim().replace(/\s/g, '').replace(',', '.'));
+  if (!Number.isFinite(total) || total < 0) {
+    totalError.value = 'Le total doit être un nombre positif ou nul.';
+    return;
+  }
+
+  savingTotal.value = true;
+  totalError.value = '';
+  try {
+    const res = await updateOrderLocalTotal({
+      order_nid: orderNid,
+      field_total: total,
+      token: localStorage.getItem('token') || '',
+    });
+    const data = res?.data;
+    if (!data?.status) {
+      throw new Error(data?.message || 'Échec de la mise à jour du total.');
+    }
+
+    selectedOrder.value.field_total = Number(data.order_total ?? total);
+
+    // Keep the single cart line in sync when the API adjusted it.
+    const synced = data.synced_cart;
+    if (synced?.cart_nid != null) {
+      const carts = getCarts(selectedOrder.value);
+      const cart = carts.find((c) => String(c.nid ?? c.id ?? c.target_id) === String(synced.cart_nid));
+      if (cart) {
+        if (synced.prix_unitaire != null) cart.field_prix_unitaire = Number(synced.prix_unitaire);
+        if (synced.field_total != null) cart.field_total = Number(synced.field_total);
+        if (synced.quantite != null) cart.field_quantite = Number(synced.quantite);
+      }
+    }
+
+    const idx = orders.value.findIndex((o) => String(o.nid) === String(orderNid));
+    if (idx !== -1) {
+      orders.value[idx] = {
+        ...orders.value[idx],
+        field_total: selectedOrder.value.field_total,
+        field_carts: selectedOrder.value.field_carts,
+      };
+    }
+
+    editingTotal.value = false;
+    totalDraft.value = '';
+  } catch (e) {
+    console.error('Save order total:', e);
+    totalError.value = e.response?.data?.message || e.message || 'Erreur réseau.';
+  } finally {
+    savingTotal.value = false;
+  }
+};
+
 const saveOrderNotes = async () => {
   if (!selectedOrder.value || savingNotes.value) return;
   const orderNid = selectedOrder.value.nid;
@@ -935,6 +1047,9 @@ watch(
     editingNotes.value = false;
     notesDraft.value = '';
     notesError.value = '';
+    editingTotal.value = false;
+    totalDraft.value = '';
+    totalError.value = '';
   },
 );
 
