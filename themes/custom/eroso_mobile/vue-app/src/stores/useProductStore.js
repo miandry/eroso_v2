@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { getLists, getCategories, saveItem, uploadFile, getDetail } from '../services/api';
+import { getLists, getCategories, saveItem, uploadFile, getDetail, indexProductImageEmbedding } from '../services/api';
 import { proxyImage } from '../services/image';
 
 export const useProductStore = defineStore('product', {
@@ -127,6 +127,15 @@ export const useProductStore = defineStore('product', {
                 const response = await saveItem(payload);
                 if (response.data.status === true || response.data.item) {
                     const nid = response.data.item || response.data.id;
+
+                    // Vecteur Jina CLIP pour la recherche visuelle (hook serveur + filet de sécurité).
+                    if (nid && productData.media_id) {
+                        try {
+                            await indexProductImageEmbedding(nid);
+                        } catch (e) {
+                            console.warn('Indexation vecteur image échouée:', e?.response?.data?.message || e.message);
+                        }
+                    }
 
                     if (bundle === 'product' && normalizedStock > 0) {
                         const unitPurchasePrice = Number(productData.purchase_price) || 0;

@@ -245,6 +245,71 @@ class ProductImageSearchController extends ControllerBase {
   }
 
   /**
+   * POST — calcule / met à jour le vecteur d'image (Jina CLIP) d'un produit.
+   *
+   * Appelé après insert produit pour garantir l'indexation visuelle.
+   */
+  public function indexEmbedding(Request $request, int $nid): JsonResponse {
+    if ($request->getMethod() !== 'POST') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'POST required'], 405);
+    }
+
+    $body = json_decode($request->getContent(), TRUE);
+    if (!is_array($body)) {
+      $body = [];
+    }
+    if ($request->request->count()) {
+      $body = array_merge($body, $request->request->all());
+    }
+
+    $user = $this->authenticateRequest($request, $body);
+    if (!$user) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Non autorisé'], 401);
+    }
+
+    if (!$this->embeddingIndex->isClientConfigured()) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => "Clé API Jina absente (\$settings['mz_jina_api_key']).",
+      ], 503);
+    }
+    if ($this->embeddingIndex->getMethod() !== 'embedding') {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'La recherche visuelle (embeddings) est désactivée.',
+      ], 400);
+    }
+
+    $node = Node::load($nid);
+    if (!$node || !in_array($node->bundle(), ['product', 'product_commande'], TRUE)) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Produit introuvable.'], 404);
+    }
+
+    $this->embeddingIndex->ensureTable();
+
+    try {
+      $result = $this->embeddingIndex->indexNode($node, !empty($body['force']));
+    }
+    catch (\RuntimeException $e) {
+      return new JsonResponse(['status' => FALSE, 'message' => $e->getMessage()], 502);
+    }
+
+    return new JsonResponse([
+      'status' => TRUE,
+      'nid' => (int) $nid,
+      'bundle' => $node->bundle(),
+      'result' => $result,
+      'mode' => 'image_embedding',
+      'message' => match ($result) {
+        'indexed' => 'Vecteur image calculé.',
+        'unchanged' => 'Vecteur déjà à jour.',
+        'no_image' => 'Aucune image lisible sur ce produit.',
+        default => 'Produit ignoré.',
+      },
+    ], $result === 'no_image' ? 400 : 200);
+  }
+
+  /**
    * POST — génère et enregistre field_search_image pour un produit boutique.
    *
    * Multipart « image » optionnel (nouvelle photo non encore sauvegardée).

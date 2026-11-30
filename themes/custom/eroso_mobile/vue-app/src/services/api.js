@@ -377,6 +377,15 @@ export async function searchProductsByImage(file, bundle = 'product', options = 
   return response;
 }
 
+/** Calcule le vecteur Jina CLIP d'un produit (après insert / mise à jour image). */
+export function indexProductImageEmbedding(nid, force = false) {
+  const token = localStorage.getItem('token') || '';
+  const path = token
+    ? `/api_solutions/api/v2/product/${nid}/index-image-embedding?token=${encodeURIComponent(token)}`
+    : `/api_solutions/api/v2/product/${nid}/index-image-embedding`;
+  return api.post(path, { force: force ? 1 : 0, token });
+}
+
 /** Génère field_search_image depuis une photo produit (Claude Vision). */
 export function analyzeProductImageForSearch(file) {
   const formData = new FormData();

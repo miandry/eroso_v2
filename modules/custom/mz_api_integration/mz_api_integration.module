@@ -51,12 +51,20 @@ function _mz_api_integration_index_image_embedding(NodeInterface $node): void {
   if (!$index->tableExists()) {
     return;
   }
+  // Recharger : à l'insert, le média vient d'être attaché et doit être lu depuis le stockage.
+  $nid = (int) $node->id();
+  if ($nid > 0) {
+    $fresh = \Drupal\node\Entity\Node::load($nid);
+    if ($fresh) {
+      $node = $fresh;
+    }
+  }
   try {
     $index->indexNode($node);
   }
   catch (\Throwable $e) {
     \Drupal::logger('mz_api_integration')->warning('image embedding nid @nid: @msg', [
-      '@nid' => $node->id(),
+      '@nid' => $nid ?: $node->id(),
       '@msg' => $e->getMessage(),
     ]);
   }
