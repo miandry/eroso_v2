@@ -12,6 +12,71 @@ use Drupal\Core\Entity\Entity\EntityViewDisplay;
 use Drupal\field\Entity\FieldStorageConfig;
 
 /**
+ * Implements hook_schema().
+ */
+function mz_api_integration_schema() {
+  return [
+    'mz_image_embedding' => _mz_api_integration_image_embedding_schema(),
+  ];
+}
+
+/**
+ * Table des vecteurs d'images produits (recherche visuelle Jina CLIP).
+ */
+function _mz_api_integration_image_embedding_schema(): array {
+  return [
+    'description' => 'Image embedding vectors for product image search.',
+    'fields' => [
+      'nid' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'bundle' => [
+        'type' => 'varchar_ascii',
+        'length' => 32,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'image_hash' => [
+        'type' => 'varchar_ascii',
+        'length' => 40,
+        'not null' => TRUE,
+        'default' => '',
+        'description' => 'sha1 of the source image, to skip unchanged images.',
+      ],
+      'model' => [
+        'type' => 'varchar_ascii',
+        'length' => 64,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'dimensions' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'vector' => [
+        'type' => 'blob',
+        'size' => 'big',
+        'not null' => TRUE,
+        'description' => 'Normalized float32 vector (pack g*).',
+      ],
+      'changed' => [
+        'type' => 'int',
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+    ],
+    'primary key' => ['nid'],
+    'indexes' => [
+      'bundle_model' => ['bundle', 'model', 'dimensions'],
+    ],
+  ];
+}
+
+/**
  * Adds field_search_image (textarea) to product content type.
  */
 function mz_api_integration_update_9001() {
@@ -223,4 +288,28 @@ function mz_api_integration_update_9005() {
 
   drupal_flush_all_caches();
   return t('Module renommé en mz_api_integration avec support multi-fournisseurs IA.');
+}
+
+/**
+ * Crée la table mz_image_embedding et la config de recherche visuelle.
+ */
+function mz_api_integration_update_9010() {
+  $schema = Database::getConnection()->schema();
+  if (!$schema->tableExists('mz_image_embedding')) {
+    $schema->createTable('mz_image_embedding', _mz_api_integration_image_embedding_schema());
+  }
+
+  $config = \Drupal::configFactory()->getEditable('mz_api_integration.settings');
+  if ($config->get('embedding') === NULL) {
+    $config->set('embedding', [
+      'method' => 'embedding',
+      'api_key' => '',
+      'model' => 'jina-clip-v2',
+      'dimensions' => 512,
+      'min_similarity' => 0.78,
+      'relative_margin' => 0.06,
+    ])->save();
+  }
+
+  return t('Table mz_image_embedding créée. Lancez : drush mz-api-integration:index-image-embeddings --bundle=all');
 }

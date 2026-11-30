@@ -4,6 +4,13 @@ max_products_scan: 48
 compare_batch_size: 6
 min_match_score: 35
 min_text_match_score: 24
+embedding:
+  method: embedding
+  api_key: ''
+  model: jina-clip-v2
+  dimensions: 512
+  min_similarity: 0.78
+  relative_margin: 0.06
 providers:
   gemini:
     api_key: ''

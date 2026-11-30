@@ -23,6 +23,28 @@ mz_api_integration.settings:
     relative_match_ratio:
       type: float
       label: 'Keep only results scoring at least this ratio of the best result (0-1)'
+    embedding:
+      type: mapping
+      label: 'Visual image search (image embeddings)'
+      mapping:
+        method:
+          type: string
+          label: 'embedding (Jina CLIP vectors) or text (field_search_image)'
+        api_key:
+          type: string
+          label: 'Jina API key (prefer $settings[mz_jina_api_key])'
+        model:
+          type: string
+          label: 'Jina model id'
+        dimensions:
+          type: integer
+          label: 'Vector dimensions (64-1024)'
+        min_similarity:
+          type: float
+          label: 'Minimum cosine similarity to include a product (0-1)'
+        relative_margin:
+          type: float
+          label: 'Keep results within this similarity of the best match'
     providers:
       type: mapping
       label: 'AI provider settings'

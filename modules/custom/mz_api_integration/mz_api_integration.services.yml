@@ -77,3 +77,21 @@ services:
       - '@file_system'
       - '@config.factory'
       - '@mz_api_integration.search_image_text_scorer'
+
+  mz_api_integration.jina_embedding_client:
+    class: Drupal\mz_api_integration\Service\JinaEmbeddingClient
+    arguments:
+      - '@http_client'
+      - '@config.factory'
+      - '@mz_api_integration.image_upload_optimizer'
+      - '@logger.channel.mz_api_integration'
+
+  mz_api_integration.image_embedding_index:
+    class: Drupal\mz_api_integration\Service\ImageEmbeddingIndex
+    arguments:
+      - '@database'
+      - '@cache.default'
+      - '@config.factory'
+      - '@mz_api_integration.jina_embedding_client'
+      - '@mz_api_integration.product_image_matcher'
+      - '@logger.channel.mz_api_integration'

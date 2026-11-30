@@ -5,5 +5,6 @@ services:
       - '@entity_type.manager'
       - '@mz_api_integration.product_image_matcher'
       - '@logger.channel.mz_api_integration'
+      - '@mz_api_integration.image_embedding_index'
     tags:
       - { name: drush.command }

@@ -4,6 +4,7 @@ namespace Drupal\mz_api_integration\Controller;
 
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\mz_api_integration\Service\AiVisionClientInterface;
+use Drupal\mz_api_integration\Service\ImageEmbeddingIndex;
 use Drupal\mz_api_integration\Service\ProductImageAnalyzer;
 use Drupal\mz_api_integration\Service\ProductImageMatcher;
 use Drupal\node\Entity\Node;
@@ -13,7 +14,10 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * Recherche produits boutique par analyse IA + field_search_image.
+ * Recherche produits par image.
+ *
+ * Méthode principale : similarité visuelle (vecteurs Jina CLIP). Repli sur
+ * l'analyse IA + field_search_image si l'index est vide ou Jina indisponible.
  */
 class ProductImageSearchController extends ControllerBase {
 
@@ -21,6 +25,7 @@ class ProductImageSearchController extends ControllerBase {
     protected ProductImageAnalyzer $imageAnalyzer,
     protected ProductImageMatcher $imageMatcher,
     protected AiVisionClientInterface $aiClient,
+    protected ImageEmbeddingIndex $embeddingIndex,
   ) {}
 
   /**
@@ -31,6 +36,7 @@ class ProductImageSearchController extends ControllerBase {
       $container->get('mz_api_integration.product_image_analyzer'),
       $container->get('mz_api_integration.product_image_matcher'),
       $container->get('mz_api_integration.client'),
+      $container->get('mz_api_integration.image_embedding_index'),
     );
   }
 
@@ -71,6 +77,33 @@ class ProductImageSearchController extends ControllerBase {
       $limit = 20;
     }
 
+    $bundle = trim((string) ($body['bundle'] ?? $request->query->get('bundle', 'product')));
+    if (!in_array($bundle, ['product', 'product_commande'], TRUE)) {
+      $bundle = 'product';
+    }
+
+    if ($this->embeddingIndex->isAvailable($bundle)) {
+      try {
+        $visual = $this->embeddingIndex->search($binary, $mime, $bundle, $limit);
+        $rows = $this->buildRows($visual['matches']);
+        return new JsonResponse([
+          'status' => TRUE,
+          'provider' => 'jina',
+          'mode' => 'image_embedding',
+          'field_search_image' => '',
+          'analysis' => NULL,
+          'scanned' => $visual['scanned'],
+          'best_similarity' => $visual['best_similarity'],
+          'total' => count($rows),
+          'rows' => $rows,
+          'message' => $rows ? NULL : 'Aucun produit visuellement proche de cette photo.',
+        ]);
+      }
+      catch (\RuntimeException $e) {
+        \Drupal::logger('mz_api_integration')->warning('Recherche visuelle indisponible, repli texte : @msg', ['@msg' => $e->getMessage()]);
+      }
+    }
+
     $analysis = NULL;
     $search_text = '';
     try {
@@ -82,11 +115,6 @@ class ProductImageSearchController extends ControllerBase {
         'status' => FALSE,
         'message' => $e->getMessage(),
       ], 502);
-    }
-
-    $bundle = trim((string) ($body['bundle'] ?? $request->query->get('bundle', 'product')));
-    if (!in_array($bundle, ['product', 'product_commande'], TRUE)) {
-      $bundle = 'product';
     }
 
     try {
@@ -116,6 +144,26 @@ class ProductImageSearchController extends ControllerBase {
       ]);
     }
 
+    $rows = $this->buildRows($matches);
+
+    return new JsonResponse([
+      'status' => TRUE,
+      'provider' => $this->aiClient->getProviderId(),
+      'mode' => 'field_search_image',
+      'field_search_image' => $search_text,
+      'analysis' => $analysis,
+      'scanned' => $match_result['scanned'] ?? 0,
+      'total' => count($rows),
+      'rows' => $rows,
+    ]);
+  }
+
+  /**
+   * Lignes produit (entity_parser) triées par score, avec _ai_score / _ai_match_reason.
+   *
+   * @param array<int, array{score?: int, reason?: string}> $matches
+   */
+  protected function buildRows(array $matches): array {
     $parser = \Drupal::service('entity_parser.manager');
     $rows = [];
     foreach ($matches as $nid => $info) {
@@ -142,17 +190,7 @@ class ProductImageSearchController extends ControllerBase {
     usort($rows, static function ($a, $b) {
       return ($b['_ai_score'] ?? 0) <=> ($a['_ai_score'] ?? 0);
     });
-
-    return new JsonResponse([
-      'status' => TRUE,
-      'provider' => $this->aiClient->getProviderId(),
-      'mode' => 'field_search_image',
-      'field_search_image' => $search_text,
-      'analysis' => $analysis,
-      'scanned' => $match_result['scanned'] ?? 0,
-      'total' => count($rows),
-      'rows' => array_values($rows),
-    ]);
+    return array_values($rows);
   }
 
   /**

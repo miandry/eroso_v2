@@ -63,11 +63,11 @@
           <div v-if="imagePreview" class="flex items-start gap-3">
             <img :src="imagePreview" alt="Aperçu recherche" class="w-16 h-16 rounded-xl object-cover border border-gray-100">
             <div class="flex-1 min-w-0">
-              <p class="text-xs font-bold text-violet-800">Recherche par image (IA → field_search_image)</p>
+              <p class="text-xs font-bold text-violet-800">{{ imageSearchTitle }}</p>
               <p v-if="imageSearchMeta" class="text-[10px] text-violet-600 mt-0.5">
                 {{ imageSearchMeta.total }} résultat(s) · {{ imageSearchMeta.scanned }} produit(s) analysé(s)
               </p>
-              <p v-if="generatedSearchText" class="text-[10px] text-gray-500 mt-1 line-clamp-3 whitespace-pre-line">
+              <p v-if="generatedSearchText && imageSearchMeta?.mode !== 'image_embedding'" class="text-[10px] text-gray-500 mt-1 line-clamp-3 whitespace-pre-line">
                 {{ generatedSearchText }}
               </p>
               <p v-else-if="imageAnalysis?.description_short" class="text-[11px] text-gray-600 mt-1 line-clamp-2">
@@ -100,7 +100,7 @@
               @click="runImageSearch"
             >
               <i v-if="imageSearching" class="ri-loader-4-line animate-spin mr-1"></i>
-              {{ imageSearching ? 'Recherche dans le catalogue…' : 'Rechercher dans field_search_image' }}
+              {{ imageSearching ? 'Recherche visuelle…' : 'Rechercher par image' }}
             </button>
             <button
               v-if="imageSearchActive"
@@ -257,6 +257,13 @@ const imageSearchError = ref('');
 const imageAnalysis = ref(null);
 const generatedSearchText = ref('');
 const imageSearchMeta = ref(null);
+const imageSearchTitle = computed(() =>
+  imageSearchMeta.value?.mode === 'image_embedding'
+    ? 'Recherche visuelle (Jina CLIP)'
+    : imageSearchActive.value
+      ? 'Recherche par image (texte IA)'
+      : 'Recherche par image'
+);
 let searchTimeout = null;
 let observer = null;
 
@@ -321,6 +328,7 @@ async function runImageSearch() {
     imageSearchMeta.value = {
       total: data.total ?? (data.rows?.length || 0),
       scanned: data.scanned ?? 0,
+      mode: data.mode || '',
     };
     imageSearchActive.value = true;
     if (!imageSearchResults.value.length && data.message) {

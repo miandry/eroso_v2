@@ -42,8 +42,21 @@ class SearchImageTextScorer {
     'pas', 'ne', 'se', 'il', 'elle', 'on', 'nous', 'vous', 'ils', 'elles', 'tout',
     'tous', 'toute', 'toutes', 'mot', 'cle', 'categorie', 'couleur', 'materiau',
     'sku', 'produit', 'article', 'ideal', 'parfait', 'qualite', 'style', 'design',
+    'effet', 'coloris', 'modele', 'presente', 'offre', 'permet', 'aspect', 'forme',
+    'type', 'look', 'aussi', 'ainsi', 'comme', 'grace', 'fois', 'tres',
     'the', 'and', 'of', 'for', 'with',
   ];
+
+  /**
+   * Parties d'un mot composé (push-up → push) gardées seulement à partir de cette longueur.
+   */
+  private const MIN_COMPOUND_PART = 4;
+
+  /**
+   * Un mot du titre / mots-clés IA ne compte comme « distinctif » que s'il
+   * apparaît dans au plus cette part du catalogue (femme, noir… exclus).
+   */
+  private const CORE_MAX_DOC_RATIO = 0.2;
 
   public function __construct(
     protected Connection $database,
@@ -54,22 +67,42 @@ class SearchImageTextScorer {
   /**
    * Mots normalisés : minuscules, sans accents, sans ponctuation, singulier.
    *
+   * Un mot composé (push-up, porte-jarretelles) donne le mot collé
+   * (pushup, portejarretelle) plus ses parties assez longues (porte,
+   * jarretelle), jamais les fragments courts (up).
+   *
    * @return string[]
    */
   public function tokenize(string $text): array {
     $text = $this->transliteration->transliterate(mb_strtolower($text), 'fr');
-    $text = preg_replace('/[^a-z0-9]+/', ' ', strtolower($text));
+    $text = strtolower($text);
     $tokens = [];
-    foreach (explode(' ', (string) $text) as $token) {
-      if (strlen($token) < 2 || in_array($token, self::STOPWORDS, TRUE)) {
-        continue;
+    foreach (preg_split('/[^a-z0-9\-]+/', $text) ?: [] as $word) {
+      $parts = array_values(array_filter(explode('-', $word), 'strlen'));
+      if (count($parts) > 1) {
+        $this->addToken($tokens, implode('', $parts));
+        foreach ($parts as $part) {
+          if (strlen($part) >= self::MIN_COMPOUND_PART) {
+            $this->addToken($tokens, $part);
+          }
+        }
       }
-      if (strlen($token) > 4 && !ctype_digit($token) && in_array(substr($token, -1), ['s', 'x'], TRUE)) {
-        $token = substr($token, 0, -1);
+      elseif ($parts) {
+        $this->addToken($tokens, $parts[0]);
       }
-      $tokens[$token] = TRUE;
     }
     return array_keys($tokens);
+  }
+
+  private function addToken(array &$tokens, string $token): void {
+    $min_length = ctype_digit($token) ? 2 : 3;
+    if (strlen($token) < $min_length || in_array($token, self::STOPWORDS, TRUE)) {
+      return;
+    }
+    if (strlen($token) > 4 && !ctype_digit($token) && in_array(substr($token, -1), ['s', 'x'], TRUE)) {
+      $token = substr($token, 0, -1);
+    }
+    $tokens[$token] = TRUE;
   }
 
   /**
@@ -141,11 +174,21 @@ class SearchImageTextScorer {
 
     $query_category = array_flip($this->tokenize((string) ($analysis['category_guess'] ?? '')));
     $sku_tokens = $this->tokenize((string) ($analysis['sku_guess'] ?? ''));
+    $core_terms = array_filter(
+      array_diff_key($this->buildCoreTerms($analysis), $query_category),
+      fn($token) => ($corpus['df'][$token] ?? 0) <= max(1, $corpus['n'] * self::CORE_MAX_DOC_RATIO),
+      ARRAY_FILTER_USE_KEY,
+    );
     $allowed = $allowed_nids !== NULL ? array_flip($allowed_nids) : NULL;
 
     $results = [];
     foreach ($corpus['docs'] as $nid => $doc) {
       if ($allowed !== NULL && !isset($allowed[$nid])) {
+        continue;
+      }
+      // Without a single title/keyword word in common (category, colours,
+      // materials and description words only), it is not the same product.
+      if ($core_terms && !array_intersect_key($core_terms, $doc['all'])) {
         continue;
       }
 
@@ -208,6 +251,22 @@ class SearchImageTextScorer {
         foreach ($this->tokenize((string) $value) as $token) {
           $terms[$token] = max($terms[$token] ?? 0, $weight);
         }
+      }
+    }
+    return $terms;
+  }
+
+  /**
+   * Mots qui décrivent l'objet lui-même : titre et mots-clés de l'IA.
+   *
+   * @return array<string, bool>
+   */
+  protected function buildCoreTerms(array $analysis): array {
+    $values = array_merge([(string) ($analysis['title_guess'] ?? '')], (array) ($analysis['keywords'] ?? []));
+    $terms = [];
+    foreach ($values as $value) {
+      foreach ($this->tokenize((string) $value) as $token) {
+        $terms[$token] = TRUE;
       }
     }
     return $terms;

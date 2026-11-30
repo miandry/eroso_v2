@@ -3,6 +3,7 @@
 namespace Drupal\mz_api_integration\Commands;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\mz_api_integration\Service\ImageEmbeddingIndex;
 use Drupal\mz_api_integration\Service\ProductImageMatcher;
 use Drupal\node\NodeInterface;
 use Drush\Commands\DrushCommands;
@@ -17,8 +18,160 @@ class MzApiIntegrationCommands extends DrushCommands {
     protected EntityTypeManagerInterface $entityTypeManager,
     protected ProductImageMatcher $productImageMatcher,
     protected LoggerInterface $channelLogger,
+    protected ImageEmbeddingIndex $embeddingIndex,
   ) {
     parent::__construct();
+  }
+
+  /**
+   * Calcule les vecteurs d'images (Jina CLIP) pour la recherche visuelle.
+   *
+   * Les produits dont l'image n'a pas changé sont ignorés (sauf --force).
+   *
+   * @command mz-api-integration:index-image-embeddings
+   * @aliases index-image-embeddings,mz-index-embeddings
+   * @option bundle product, product_commande ou all (les deux).
+   * @option force Recalculer même si l'image n'a pas changé.
+   * @option limit Nombre max de produits à traiter par bundle (0 = tous).
+   * @option offset Ignorer les N premiers produits.
+   * @option nid Traiter un seul produit (nid).
+   * @option batch Images envoyées par appel API (défaut 8).
+   * @option sleep-ms Pause entre deux appels API (défaut 300).
+   * @option max-failures Arrêter après N appels API en échec consécutifs (défaut 3).
+   * @usage drush index-image-embeddings --bundle=all
+   * @usage drush index-image-embeddings --nid=1610
+   * @usage drush index-image-embeddings --bundle=product_commande --force
+   */
+  public function indexImageEmbeddings(array $options = [
+    'bundle' => 'all',
+    'force' => FALSE,
+    'limit' => 0,
+    'offset' => 0,
+    'nid' => 0,
+    'batch' => 8,
+    'sleep-ms' => 300,
+    'max-failures' => 3,
+  ]): int {
+    if (!$this->embeddingIndex->isClientConfigured()) {
+      $this->io()->error("Clé API Jina absente : ajoutez \$settings['mz_jina_api_key'] = '…'; dans settings.php (clé gratuite sur https://jina.ai/api-dashboard/key-manager).");
+      return self::EXIT_FAILURE;
+    }
+    $this->embeddingIndex->ensureTable();
+
+    $storage = $this->entityTypeManager->getStorage('node');
+    $force = (bool) $options['force'];
+    $batch_size = max(1, min(16, (int) $options['batch']));
+    $sleep_ms = max(0, (int) $options['sleep-ms']);
+    $max_failures = max(0, (int) $options['max-failures']);
+    $single_nid = max(0, (int) $options['nid']);
+
+    if ($single_nid > 0) {
+      $node = $storage->load($single_nid);
+      $plan = $node instanceof NodeInterface ? [$node->bundle() => [$single_nid]] : [];
+    }
+    else {
+      $bundle = (string) $options['bundle'];
+      $bundles = $bundle === 'all' ? ImageEmbeddingIndex::BUNDLES : [$bundle];
+      $plan = [];
+      foreach ($bundles as $current) {
+        if (!in_array($current, ImageEmbeddingIndex::BUNDLES, TRUE)) {
+          $this->io()->error("Bundle invalide : $current (product, product_commande ou all).");
+          return self::EXIT_FAILURE;
+        }
+        $nids = $storage->getQuery()
+          ->accessCheck(FALSE)
+          ->condition('type', $current)
+          ->condition('status', 1)
+          ->sort('nid', 'ASC')
+          ->execute();
+        $nids = array_slice(array_map('intval', array_values($nids)), max(0, (int) $options['offset']));
+        if ((int) $options['limit'] > 0) {
+          $nids = array_slice($nids, 0, (int) $options['limit']);
+        }
+        $plan[$current] = $nids;
+      }
+    }
+
+    if (!$plan) {
+      $this->io()->error('Produit introuvable.');
+      return self::EXIT_FAILURE;
+    }
+
+    $totals = ['indexed' => 0, 'unchanged' => 0, 'no_image' => 0, 'skipped' => 0, 'failed' => 0];
+    foreach ($plan as $bundle => $nids) {
+      $this->io()->title(sprintf('Vecteurs d\'images — %s (%d produits)', $bundle, count($nids)));
+      $consecutive_failures = 0;
+      $done = 0;
+      foreach (array_chunk($nids, $batch_size) as $chunk) {
+        $nodes = array_filter($storage->loadMultiple($chunk), static fn($n) => $n instanceof NodeInterface);
+        try {
+          $results = $this->embeddingIndex->indexNodes(array_values($nodes), $force);
+          $consecutive_failures = 0;
+        }
+        catch (\Throwable $e) {
+          $results = array_fill_keys($chunk, 'failed');
+          $consecutive_failures++;
+          $this->io()->writeln('<error>Échec API</error> — ' . $e->getMessage());
+          $this->channelLogger->error('index-image-embeddings: @msg', ['@msg' => $e->getMessage()]);
+        }
+        foreach ($results as $status) {
+          $totals[$status] = ($totals[$status] ?? 0) + 1;
+        }
+        $done += count($chunk);
+        $counts = array_count_values($results);
+        $this->io()->writeln(sprintf(
+          '[%d/%d] calculés=%d inchangés=%d sans image=%d échecs=%d',
+          $done,
+          count($nids),
+          $counts['indexed'] ?? 0,
+          $counts['unchanged'] ?? 0,
+          $counts['no_image'] ?? 0,
+          $counts['failed'] ?? 0
+        ));
+        $storage->resetCache($chunk);
+
+        if ($max_failures > 0 && $consecutive_failures >= $max_failures) {
+          $this->io()->error(sprintf('Arrêt après %d échecs consécutifs. Reprendre avec --offset=%d.', $consecutive_failures, max(0, (int) $options['offset']) + $done - $consecutive_failures * $batch_size));
+          return self::EXIT_FAILURE;
+        }
+        if (!empty($counts['indexed']) && $sleep_ms > 0) {
+          usleep($sleep_ms * 1000);
+        }
+      }
+    }
+
+    $this->io()->success(sprintf(
+      'Terminé. Calculés=%d, inchangés=%d, sans image=%d, ignorés=%d, échecs=%d',
+      $totals['indexed'],
+      $totals['unchanged'],
+      $totals['no_image'],
+      $totals['skipped'],
+      $totals['failed']
+    ));
+    $this->printEmbeddingStatus();
+
+    return $totals['failed'] > 0 ? self::EXIT_FAILURE : self::EXIT_SUCCESS;
+  }
+
+  /**
+   * Affiche l'état de l'index de recherche visuelle.
+   *
+   * @command mz-api-integration:image-embeddings-status
+   * @aliases image-embeddings-status
+   */
+  public function imageEmbeddingsStatus(): int {
+    $this->printEmbeddingStatus();
+    return self::EXIT_SUCCESS;
+  }
+
+  protected function printEmbeddingStatus(): void {
+    $this->io()->writeln(sprintf(
+      'Méthode : %s · Clé Jina : %s',
+      $this->embeddingIndex->getMethod(),
+      $this->embeddingIndex->isClientConfigured() ? 'configurée' : 'absente'
+    ));
+    $rows = array_map(static fn($r) => [$r['bundle'], $r['indexed'], $r['published']], $this->embeddingIndex->status());
+    $this->io()->table(['Bundle', 'Vecteurs', 'Produits publiés'], $rows);
   }
 
   /**

@@ -174,28 +174,48 @@ class PublicProductApiController extends ControllerBase {
       $match_options['category_tid'] = $category_tid;
     }
 
-    try {
-      /** @var \Drupal\mz_api_integration\Service\ProductImageAnalyzer $analyzer */
-      $analyzer = \Drupal::service('mz_api_integration.product_image_analyzer');
-      /** @var \Drupal\mz_api_integration\Service\ProductImageMatcher $matcher */
-      $matcher = \Drupal::service('mz_api_integration.product_image_matcher');
+    $mode = 'field_search_image';
+    $search_text = '';
+    $match_result = NULL;
 
-      $analysis = $analyzer->analyze($binary, $mime);
-      $search_text = $analyzer->formatSearchImageText($analysis);
-      $match_result = $matcher->searchByFieldSearchImage($analysis, $limit, 'product', $match_options);
+    /** @var \Drupal\mz_api_integration\Service\ImageEmbeddingIndex|null $embedding_index */
+    $embedding_index = \Drupal::hasService('mz_api_integration.image_embedding_index')
+      ? \Drupal::service('mz_api_integration.image_embedding_index')
+      : NULL;
+    if ($embedding_index && $embedding_index->isAvailable('product')) {
+      try {
+        $match_result = $embedding_index->search($binary, $mime, 'product', $limit, $match_options);
+        $mode = 'image_embedding';
+      }
+      catch (\RuntimeException $e) {
+        \Drupal::logger('mz_eroso_v2')->warning('Recherche visuelle publique indisponible, repli texte : @msg', ['@msg' => $e->getMessage()]);
+      }
     }
-    catch (\RuntimeException $e) {
-      return new JsonResponse([
-        'status' => FALSE,
-        'message' => $e->getMessage(),
-      ], 502);
+
+    if ($match_result === NULL) {
+      try {
+        /** @var \Drupal\mz_api_integration\Service\ProductImageAnalyzer $analyzer */
+        $analyzer = \Drupal::service('mz_api_integration.product_image_analyzer');
+        /** @var \Drupal\mz_api_integration\Service\ProductImageMatcher $matcher */
+        $matcher = \Drupal::service('mz_api_integration.product_image_matcher');
+
+        $analysis = $analyzer->analyze($binary, $mime);
+        $search_text = $analyzer->formatSearchImageText($analysis);
+        $match_result = $matcher->searchByFieldSearchImage($analysis, $limit, 'product', $match_options);
+      }
+      catch (\RuntimeException $e) {
+        return new JsonResponse([
+          'status' => FALSE,
+          'message' => $e->getMessage(),
+        ], 502);
+      }
     }
 
     $matches = $match_result['matches'] ?? [];
     if (empty($matches)) {
       return new JsonResponse([
         'status' => TRUE,
-        'mode' => 'field_search_image',
+        'mode' => $mode,
         'field_search_image' => $search_text,
         'scanned' => $match_result['scanned'] ?? 0,
         'total' => 0,
@@ -229,7 +249,7 @@ class PublicProductApiController extends ControllerBase {
 
     return new JsonResponse([
       'status' => TRUE,
-      'mode' => 'field_search_image',
+      'mode' => $mode,
       'field_search_image' => $search_text,
       'scanned' => $match_result['scanned'] ?? 0,
       'total' => count($rows),

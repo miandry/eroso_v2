@@ -100,18 +100,9 @@ class ProductImageMatcher {
       }
     }
 
-    $allowed_nids = NULL;
-    if (!empty($options['public_only']) || !empty($options['category_tid'])) {
-      $query = \Drupal::entityQuery('node')
-        ->accessCheck(FALSE)
-        ->condition('type', $bundle)
-        ->condition('status', 1)
-        ->exists('field_search_image');
-      $this->applySearchQueryOptions($query, $options);
-      $allowed_nids = array_map('intval', array_values($query->execute()));
-      if (empty($allowed_nids)) {
-        return ['matches' => [], 'scanned' => 0];
-      }
+    $allowed_nids = $this->getAllowedNids($bundle, $options, TRUE);
+    if ($allowed_nids === []) {
+      return ['matches' => [], 'scanned' => 0];
     }
 
     $ranked = $this->textScorer->rank($analysis, $bundle, $allowed_nids);
@@ -133,7 +124,7 @@ class ProductImageMatcher {
       }
       $matches[$nid] = [
         'score' => $detail['score'],
-        'reason' => $this->formatTextMatchReason($detail['matched']),
+        'reason' => $this->formatTextMatchReason($detail['matched'], $detail['score']),
       ];
     }
 
@@ -540,12 +531,13 @@ PROMPT,
   /**
    * @param string[] $matched
    */
-  protected function formatTextMatchReason(array $matched): string {
+  protected function formatTextMatchReason(array $matched, ?int $score = NULL): string {
+    $label = $score !== NULL && $score < 40 ? 'Correspondance faible' : 'Correspondance';
     if (empty($matched)) {
-      return 'Correspondance dans field_search_image';
+      return $label . ' dans field_search_image';
     }
     $sample = array_slice($matched, 0, 5);
-    return 'Correspondance : ' . implode(', ', $sample);
+    return $label . ' : ' . implode(', ', $sample);
   }
 
   /**
@@ -591,6 +583,36 @@ PROMPT,
     }
 
     return $candidates;
+  }
+
+  /**
+   * Nids autorisés par les filtres (catalogue public, catégorie).
+   *
+   * @param array{public_only?: bool, category_tid?: int} $options
+   *
+   * @return int[]|null
+   *   NULL quand aucun filtre n'est demandé (tous les produits publiés).
+   */
+  public function getAllowedNids(string $bundle, array $options, bool $require_search_text = FALSE): ?array {
+    if (empty($options['public_only']) && empty($options['category_tid'])) {
+      return NULL;
+    }
+    $query = \Drupal::entityQuery('node')
+      ->accessCheck(FALSE)
+      ->condition('type', $bundle)
+      ->condition('status', 1);
+    if ($require_search_text) {
+      $query->exists('field_search_image');
+    }
+    $this->applySearchQueryOptions($query, $options);
+    return array_map('intval', array_values($query->execute()));
+  }
+
+  /**
+   * @return array{binary: string, mime: string}|null
+   */
+  public function loadPrimaryImage(NodeInterface $node): ?array {
+    return $this->loadPrimaryImageFromNode($node);
   }
 
   /**

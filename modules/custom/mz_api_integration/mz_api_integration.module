@@ -16,6 +16,50 @@ function mz_api_integration_entity_insert(EntityInterface $entity): void {
     return;
   }
   _mz_api_integration_fill_search_image_if_empty($entity, TRUE);
+  _mz_api_integration_index_image_embedding($entity);
+}
+
+/**
+ * Implements hook_entity_delete().
+ */
+function mz_api_integration_entity_delete(EntityInterface $entity): void {
+  if ($entity instanceof NodeInterface
+    && in_array($entity->bundle(), ['product', 'product_commande'], TRUE)
+    && \Drupal::database()->schema()->tableExists('mz_image_embedding')) {
+    \Drupal::service('mz_api_integration.image_embedding_index')->delete((int) $entity->id());
+  }
+}
+
+/**
+ * Met à jour le vecteur de l'image produit (recherche visuelle).
+ *
+ * Ne bloque jamais l'enregistrement : une erreur Jina est seulement journalisée,
+ * la commande drush index-image-embeddings rattrape les produits manquants.
+ */
+function _mz_api_integration_index_image_embedding(NodeInterface $node): void {
+  if (!in_array($node->bundle(), ['product', 'product_commande'], TRUE)) {
+    return;
+  }
+  if (!\Drupal::hasService('mz_api_integration.image_embedding_index')) {
+    return;
+  }
+  /** @var \Drupal\mz_api_integration\Service\ImageEmbeddingIndex $index */
+  $index = \Drupal::service('mz_api_integration.image_embedding_index');
+  if (!$index->isClientConfigured() || $index->getMethod() !== 'embedding') {
+    return;
+  }
+  if (!$index->tableExists()) {
+    return;
+  }
+  try {
+    $index->indexNode($node);
+  }
+  catch (\Throwable $e) {
+    \Drupal::logger('mz_api_integration')->warning('image embedding nid @nid: @msg', [
+      '@nid' => $node->id(),
+      '@msg' => $e->getMessage(),
+    ]);
+  }
 }
 
 /**
@@ -28,6 +72,7 @@ function mz_api_integration_entity_update(EntityInterface $entity): void {
   if (!in_array($entity->bundle(), ['product', 'product_commande'], TRUE)) {
     return;
   }
+  _mz_api_integration_index_image_embedding($entity);
   if (!$entity->hasField('field_search_image') || !$entity->hasField('field_media_image')) {
     return;
   }
