@@ -27,6 +27,8 @@ import PublicProductPage from './pages/PublicProductPage.vue'
 import FinanceDashboardPage from './pages/dashboard/FinanceDashboardPage.vue'
 import CategorySalesPage from './pages/dashboard/CategorySalesPage.vue'
 import AnomaliesPage from './pages/dashboard/AnomaliesPage.vue'
+import StatusOrdersPage from './pages/dashboard/StatusOrdersPage.vue'
+import OrderDetailDashboardPage from './pages/dashboard/OrderDetailDashboardPage.vue'
 import { EROSO_APP_STORAGE_KEY, EROSO_APPS, getHomePathForApp, clearSelectedApp, isAdminUser } from './config/appContext'
 
 const spaceBoutique = { space: 'boutique' }
@@ -61,6 +63,8 @@ const routes = [
   { path: '/dashboard', component: FinanceDashboardPage, meta: spaceDashboard },
   { path: '/dashboard/categories', component: CategorySalesPage, meta: spaceDashboard },
   { path: '/dashboard/anomalies', component: AnomaliesPage, meta: spaceDashboard },
+  { path: '/dashboard/statut/:space/:status', component: StatusOrdersPage, meta: spaceDashboard },
+  { path: '/dashboard/commande/:space/:nid', component: OrderDetailDashboardPage, meta: spaceDashboard },
 ]
 
 const router = createRouter({

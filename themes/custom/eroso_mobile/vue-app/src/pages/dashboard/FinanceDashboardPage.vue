@@ -281,26 +281,15 @@
         </section>
       </template>
     </main>
-
-    <StatusOrdersModal
-      v-if="statusList"
-      :key="statusList.space + ':' + statusList.status"
-      :space="statusList.space"
-      :status="statusList.status"
-      :date-from="data?.date_from || ''"
-      :date-to="data?.date_to || ''"
-      @close="statusList = null"
-      @changed="load"
-    />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { useUIStore } from '../../stores/useUIStore';
 import { getFinanceSummary } from '../../services/api';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
-import StatusOrdersModal from './StatusOrdersModal.vue';
 
 const uiStore = useUIStore();
 
@@ -333,7 +322,7 @@ const dateTo = ref('');
 const data = ref(null);
 const loading = ref(false);
 const error = ref('');
-const statusList = ref(null);
+const router = useRouter();
 
 // Statuts « reste à encaisser » : cliquables pour afficher la liste et changer le statut.
 const PENDING_STATUSES = {
@@ -381,7 +370,10 @@ function isListable(spaceId, status) {
 }
 
 function openStatusList(spaceId, status) {
-  statusList.value = { space: spaceId, status };
+  const query = {};
+  if (data.value?.date_from) query.date_from = data.value.date_from;
+  if (data.value?.date_to) query.date_to = data.value.date_to;
+  router.push({ path: `/dashboard/statut/${spaceId}/${status}`, query });
 }
 
 function setPeriod(id) {
