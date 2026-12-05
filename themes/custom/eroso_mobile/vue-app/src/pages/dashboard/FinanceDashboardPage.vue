@@ -95,6 +95,18 @@
               <span v-if="card.unit" class="text-xs font-semibold text-gray-400">{{ card.unit }}</span>
             </div>
             <div v-if="card.hint" class="text-xs text-gray-400 mt-1">{{ card.hint }}</div>
+            <div v-if="card.id === 'pending'" class="mt-2 space-y-1">
+              <button
+                v-for="p in pendingLinks"
+                :key="p.space"
+                type="button"
+                @click="openStatusList(p.space, p.status)"
+                class="w-full flex items-center justify-between gap-2 text-xs rounded-lg px-2 py-1 bg-orange-50 text-orange-800 hover:bg-orange-100"
+              >
+                <span class="truncate">{{ p.label }} ({{ p.count }})</span>
+                <span class="font-semibold whitespace-nowrap">{{ formatPrice(p.amount) }}</span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -241,11 +253,27 @@
               Statuts — {{ s.label }}
             </h3>
             <ul v-if="statusRows(s.id).length" class="space-y-2">
-              <li v-for="st in statusRows(s.id)" :key="st.status" class="flex items-center justify-between text-sm">
-                <span class="text-gray-600">{{ st.label }}</span>
-                <span class="text-gray-900 font-semibold whitespace-nowrap">
-                  {{ st.count }} · {{ formatPrice(st.amount) }} Ar
-                </span>
+              <li v-for="st in statusRows(s.id)" :key="st.status">
+                <button
+                  v-if="isListable(s.id, st.status)"
+                  type="button"
+                  @click="openStatusList(s.id, st.status)"
+                  class="w-full flex items-center justify-between text-sm rounded-lg -mx-2 px-2 py-1 hover:bg-amber-50 text-left"
+                  title="Voir la liste et changer le statut"
+                >
+                  <span class="text-amber-700 font-semibold flex items-center gap-1">
+                    {{ st.label }} <i class="ri-arrow-right-s-line"></i>
+                  </span>
+                  <span class="text-gray-900 font-semibold whitespace-nowrap">
+                    {{ st.count }} · {{ formatPrice(st.amount) }} Ar
+                  </span>
+                </button>
+                <div v-else class="flex items-center justify-between text-sm">
+                  <span class="text-gray-600">{{ st.label }}</span>
+                  <span class="text-gray-900 font-semibold whitespace-nowrap">
+                    {{ st.count }} · {{ formatPrice(st.amount) }} Ar
+                  </span>
+                </div>
               </li>
             </ul>
             <p v-else class="text-sm text-gray-400">Aucune commande.</p>
@@ -253,6 +281,17 @@
         </section>
       </template>
     </main>
+
+    <StatusOrdersModal
+      v-if="statusList"
+      :key="statusList.space + ':' + statusList.status"
+      :space="statusList.space"
+      :status="statusList.status"
+      :date-from="data?.date_from || ''"
+      :date-to="data?.date_to || ''"
+      @close="statusList = null"
+      @changed="load"
+    />
   </div>
 </template>
 
@@ -261,6 +300,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useUIStore } from '../../stores/useUIStore';
 import { getFinanceSummary } from '../../services/api';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
+import StatusOrdersModal from './StatusOrdersModal.vue';
 
 const uiStore = useUIStore();
 
@@ -293,6 +333,13 @@ const dateTo = ref('');
 const data = ref(null);
 const loading = ref(false);
 const error = ref('');
+const statusList = ref(null);
+
+// Statuts « reste à encaisser » : cliquables pour afficher la liste et changer le statut.
+const PENDING_STATUSES = {
+  commande: { status: 'en_livraison', label: 'En livraison (sur commande)' },
+  boutique: { status: 'sortie', label: 'Sortie (boutique)' },
+};
 
 const periodNoun = computed(() => periods.find((p) => p.id === period.value)?.noun || '');
 const current = computed(() => data.value?.totals?.[space.value] || {});
@@ -310,7 +357,7 @@ const kpiCards = computed(() => {
   return [
     { id: 'revenue', label: "Chiffre d'affaires", value: formatPrice(m.revenue), unit: 'Ar', icon: 'ri-money-dollar-circle-line', iconClass: 'bg-amber-50 text-amber-600', hint: `${m.orders || 0} commande(s)` },
     { id: 'paid', label: 'Encaissé', value: formatPrice(m.paid), unit: 'Ar', icon: 'ri-wallet-3-line', iconClass: 'bg-emerald-50 text-emerald-600', valueClass: 'text-emerald-700', hint: `${m.paid_count || 0} commande(s) payée(s)` },
-    { id: 'pending', label: 'Reste à encaisser', value: formatPrice(m.pending), unit: 'Ar', icon: 'ri-time-line', iconClass: 'bg-orange-50 text-orange-600', valueClass: m.pending > 0 ? 'text-orange-600' : 'text-gray-900' },
+    { id: 'pending', label: 'Reste à encaisser', value: formatPrice(m.pending), unit: 'Ar', icon: 'ri-time-line', iconClass: 'bg-orange-50 text-orange-600', valueClass: m.pending > 0 ? 'text-orange-600' : 'text-gray-900', hint: `${m.pending_count || 0} commande(s) en attente` },
     { id: 'margin', label: 'Marge brute', value: formatPrice(m.margin), unit: 'Ar', icon: 'ri-line-chart-line', iconClass: 'bg-blue-50 text-blue-600', valueClass: marginClass(m.margin), hint: `Taux ${formatRate(m.margin_rate)} · coût ${formatPrice(m.cost)} Ar` },
     { id: 'cost', label: "Coût d'achat", value: formatPrice(m.cost), unit: 'Ar', icon: 'ri-shopping-cart-2-line', iconClass: 'bg-slate-100 text-slate-600' },
     { id: 'orders', label: 'Commandes', value: String(m.orders || 0), icon: 'ri-file-list-3-line', iconClass: 'bg-indigo-50 text-indigo-600' },
@@ -318,6 +365,24 @@ const kpiCards = computed(() => {
     { id: 'cancelled', label: 'Annulées', value: String(m.cancelled_count || 0), icon: 'ri-close-circle-line', iconClass: 'bg-red-50 text-red-500', hint: `${formatPrice(m.cancelled_amount)} Ar (hors CA)` },
   ];
 });
+
+const pendingLinks = computed(() =>
+  ['commande', 'boutique']
+    .filter((id) => space.value === 'total' || space.value === id)
+    .map((id) => {
+      const status = PENDING_STATUSES[id].status;
+      const st = data.value?.by_status?.[id]?.[status] || {};
+      return { space: id, status, label: PENDING_STATUSES[id].label, count: st.count || 0, amount: st.amount || 0 };
+    }),
+);
+
+function isListable(spaceId, status) {
+  return PENDING_STATUSES[spaceId]?.status === status;
+}
+
+function openStatusList(spaceId, status) {
+  statusList.value = { space: spaceId, status };
+}
 
 function setPeriod(id) {
   if (period.value === id) return;

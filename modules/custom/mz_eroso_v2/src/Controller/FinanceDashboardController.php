@@ -15,6 +15,8 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * Chiffre d'affaires = total des commandes non annulées.
  * Encaissé = commandes payées (boutique : Livré P ; sur commande : Payé reçu).
+ * Reste à encaisser = commandes en attente de paiement
+ *   (boutique : Sortie ; sur commande : En livraison).
  * Coût = prix d'achat (field_price) × quantité des lignes.
  */
 class FinanceDashboardController extends ControllerBase {
@@ -25,6 +27,7 @@ class FinanceDashboardController extends ControllerBase {
       'status_field' => 'field_status_local',
       'cart_bundle' => 'cart',
       'paid' => ['livre_p', 'payer', 'finalisee'],
+      'pending' => ['sortie'],
       'cancelled' => ['annuler', 'annule'],
       'status_aliases' => [
         'payer' => 'livre_p',
@@ -40,6 +43,7 @@ class FinanceDashboardController extends ControllerBase {
       'status_field' => 'field_status_commande',
       'cart_bundle' => 'cart_commande',
       'paid' => ['payer_recue'],
+      'pending' => ['en_livraison'],
       'cancelled' => ['annuler'],
       'status_aliases' => [],
     ],
@@ -427,6 +431,11 @@ class FinanceDashboardController extends ControllerBase {
       $metrics['paid_count']++;
       $metrics['paid'] += $order['total'];
     }
+    $normalized = $def['status_aliases'][$status] ?? $status;
+    if (in_array($normalized, $def['pending'], TRUE)) {
+      $metrics['pending_count']++;
+      $metrics['pending'] += $order['total'];
+    }
   }
 
   private function emptyMetrics(): array {
@@ -435,6 +444,8 @@ class FinanceDashboardController extends ControllerBase {
       'revenue' => 0.0,
       'paid' => 0.0,
       'paid_count' => 0,
+      'pending' => 0.0,
+      'pending_count' => 0,
       'cost' => 0.0,
       'lines_without_cost' => 0,
       'cancelled_count' => 0,
@@ -451,7 +462,6 @@ class FinanceDashboardController extends ControllerBase {
   }
 
   private function finalizeMetrics(array $m): array {
-    $m['pending'] = $m['revenue'] - $m['paid'];
     $m['margin'] = $m['revenue'] - $m['cost'];
     $m['margin_rate'] = $m['revenue'] > 0 ? round(100 * $m['margin'] / $m['revenue'], 1) : NULL;
     $m['average_order'] = $m['orders'] > 0 ? round($m['revenue'] / $m['orders']) : 0;
