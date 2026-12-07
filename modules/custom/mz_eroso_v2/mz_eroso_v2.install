@@ -398,3 +398,43 @@ function mz_eroso_v2_update_10012() {
   drupal_flush_all_caches();
   return t('field_status_local : nouveaux statuts boutique appliqués.');
 }
+
+/**
+ * Ajoute field_date_paiement (date) sur order_local et order_commande.
+ */
+function mz_eroso_v2_update_10014() {
+  if (!\Drupal::moduleHandler()->moduleExists('datetime')) {
+    \Drupal::service('module_installer')->install(['datetime']);
+  }
+
+  $field_storage = FieldStorageConfig::loadByName('node', 'field_date_paiement');
+  if (!$field_storage) {
+    $field_storage = FieldStorageConfig::create([
+      'field_name' => 'field_date_paiement',
+      'entity_type' => 'node',
+      'type' => 'datetime',
+      'settings' => ['datetime_type' => 'date'],
+      'cardinality' => 1,
+    ]);
+    $field_storage->save();
+  }
+
+  $created = [];
+  foreach (['order_local', 'order_commande'] as $bundle) {
+    if (!\Drupal::entityTypeManager()->getStorage('node_type')->load($bundle)) {
+      continue;
+    }
+    if (!FieldConfig::loadByName('node', $bundle, 'field_date_paiement')) {
+      FieldConfig::create([
+        'field_storage' => $field_storage,
+        'bundle' => $bundle,
+        'label' => 'Date de paiement',
+        'required' => FALSE,
+      ])->save();
+      $created[] = $bundle;
+    }
+  }
+
+  drupal_flush_all_caches();
+  return t('field_date_paiement ajouté sur : @b', ['@b' => $created ? implode(', ', $created) : 'déjà présent']);
+}

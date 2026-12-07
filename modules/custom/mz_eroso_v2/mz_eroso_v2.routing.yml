@@ -142,6 +142,14 @@ mz_eroso_v2.api.finance.orders:
     _access: 'TRUE'
   methods: [GET]
 
+mz_eroso_v2.api.finance.orders_bulk_update:
+  path: '/api_solutions/api/v2/mz_eroso/finance/orders/bulk_update'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\FinanceDashboardController::bulkUpdate'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
 mz_eroso_v2.api.finance.anomalies:
   path: '/api_solutions/api/v2/mz_eroso/finance/anomalies'
   defaults:

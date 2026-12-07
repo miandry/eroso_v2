@@ -213,6 +213,10 @@ class FinanceDashboardController extends ControllerBase {
       $query->leftJoin('node__field_info', 'fi', 'fi.entity_id = n.nid AND fi.deleted = 0');
       $query->addField('fi', 'field_info_value', 'notes');
     }
+    if ($schema->tableExists('node__field_date_paiement')) {
+      $query->leftJoin('node__field_date_paiement', 'dp', 'dp.entity_id = n.nid AND dp.deleted = 0');
+      $query->addField('dp', 'field_date_paiement_value', 'date_paiement');
+    }
     if ($def['bundle'] === 'order_commande' && $schema->tableExists('node__field_client')) {
       $query->leftJoin('node__field_client', 'fc', 'fc.entity_id = n.nid AND fc.deleted = 0');
       $query->leftJoin('node_field_data', 'cn', 'cn.nid = fc.field_client_target_id AND cn.default_langcode = 1');
@@ -239,9 +243,105 @@ class FinanceDashboardController extends ControllerBase {
         'status' => $def['status_aliases'][$status] ?? $status,
         'notes' => isset($row->notes) ? (string) $row->notes : '',
         'client_name' => isset($row->client_name) ? (string) $row->client_name : '',
+        'date_paiement' => isset($row->date_paiement) ? substr((string) $row->date_paiement, 0, 10) : '',
       ];
     }
     return $rows;
+  }
+
+  /**
+   * Mise à jour groupée des notes et de la date de paiement.
+   *
+   * POST /api_solutions/api/v2/mz_eroso/finance/orders/bulk_update
+   * {
+   *   "items": [{"space": "boutique"|"commande", "nid": 123}, …],
+   *   "notes": "texte" (optionnel), "notes_mode": "append"|"replace",
+   *   "date_paiement": "Y-m-d" (optionnel), "clear_date_paiement": false
+   * }
+   * Le statut est changé côté front via les API existantes (annulation
+   * boutique = remise en stock).
+   */
+  public function bulkUpdate(Request $request): JsonResponse {
+    if ($denied = $this->denyUnlessAdmin($request)) {
+      return $denied;
+    }
+    $user = $this->authenticate($request);
+
+    $body = json_decode((string) $request->getContent(), TRUE);
+    if (!is_array($body) || empty($body['items']) || !is_array($body['items'])) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Aucune commande sélectionnée.'], 400);
+    }
+
+    $notes = isset($body['notes']) ? trim((string) $body['notes']) : '';
+    $notes_mode = ($body['notes_mode'] ?? 'append') === 'replace' ? 'replace' : 'append';
+    $date = trim((string) ($body['date_paiement'] ?? ''));
+    $clear_date = !empty($body['clear_date_paiement']);
+    if ($date !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Date de paiement invalide.'], 400);
+    }
+    $touch_notes = $notes !== '';
+    $touch_date = $date !== '' || $clear_date;
+    if (!$touch_notes && !$touch_date) {
+      return new JsonResponse(['status' => TRUE, 'updated' => [], 'errors' => []]);
+    }
+
+    $storage = $this->entityTypeManager()->getStorage('node');
+    $updated = [];
+    $errors = [];
+    foreach (array_slice($body['items'], 0, 200) as $item) {
+      $space = (string) ($item['space'] ?? '');
+      $nid = (int) ($item['nid'] ?? 0);
+      $def = self::SPACES[$space] ?? NULL;
+      $node = $def && $nid ? $storage->load($nid) : NULL;
+      if (!$node || $node->bundle() !== $def['bundle']) {
+        $errors[] = ['nid' => $nid, 'space' => $space, 'message' => 'Commande introuvable'];
+        continue;
+      }
+
+      $changes = [];
+      if ($touch_notes && $node->hasField('field_info')) {
+        $current = (string) ($node->get('field_info')->value ?? '');
+        $new = $notes_mode === 'replace' || $current === '' ? $notes : $current . "\n" . $notes;
+        if ($new !== $current) {
+          $node->set('field_info', $new);
+          $changes[] = 'notes';
+        }
+      }
+      if ($touch_date) {
+        if ($node->hasField('field_date_paiement')) {
+          $node->set('field_date_paiement', $date !== '' ? $date : NULL);
+          $changes[] = 'date de paiement';
+        }
+        else {
+          $errors[] = ['nid' => $nid, 'space' => $space, 'message' => 'Champ date de paiement absent (lancer drush updb).'];
+        }
+      }
+
+      if (!$changes) {
+        continue;
+      }
+      try {
+        if ($node->getEntityType()->isRevisionable()) {
+          $node->setNewRevision(TRUE);
+          $node->setRevisionLogMessage('Dashboard commandes : mise à jour groupée (' . implode(', ', $changes) . ')');
+          if ($user) {
+            $node->setRevisionUserId((int) $user->id());
+          }
+        }
+        $node->save();
+        $updated[] = ['nid' => $nid, 'space' => $space];
+      }
+      catch (\Throwable $e) {
+        $this->getLogger('mz_eroso_v2')->error('bulk update @nid: @msg', ['@nid' => $nid, '@msg' => $e->getMessage()]);
+        $errors[] = ['nid' => $nid, 'space' => $space, 'message' => "Erreur à l'enregistrement"];
+      }
+    }
+
+    return new JsonResponse([
+      'status' => empty($errors),
+      'updated' => $updated,
+      'errors' => $errors,
+    ]);
   }
 
   /**

@@ -283,6 +283,11 @@ export function getFinanceOrders(params = {}) {
   return api.get('api_solutions/api/v2/mz_eroso/finance/orders', { params });
 }
 
+/** Mise à jour groupée notes / date de paiement. payload: { items, notes, notes_mode, date_paiement, clear_date_paiement } */
+export function bulkUpdateFinanceOrders(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/finance/orders/bulk_update', payload);
+}
+
 /** Contrôles d'anomalies : commandes, stock, catalogue. */
 export function getFinanceAnomalies() {
   return api.get('api_solutions/api/v2/mz_eroso/finance/anomalies');

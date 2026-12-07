@@ -22,7 +22,7 @@
       </div>
     </nav>
 
-    <main class="pt-20 pb-24 px-4 lg:ml-64 max-w-3xl">
+    <main class="pt-20 pb-32 px-4 lg:ml-64 max-w-3xl">
       <div class="relative mb-3">
         <i class="ri-user-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
         <input
@@ -43,20 +43,31 @@
         </button>
       </div>
 
-      <div class="inline-flex rounded-xl bg-gray-100 p-1 mb-3">
-        <button
-          v-for="t in tabs"
-          :key="t.id"
-          type="button"
-          @click="setTab(t.id)"
-          :class="[
-            'px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors',
-            tab === t.id ? 'bg-white shadow-sm ' + t.activeText : 'text-gray-500 hover:text-gray-700',
-          ]"
-        >
-          {{ t.label }}
-          <span class="text-xs font-normal text-gray-400">{{ counts[t.id] ?? '' }}</span>
-        </button>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="inline-flex rounded-xl bg-gray-100 p-1">
+          <button
+            v-for="t in tabs"
+            :key="t.id"
+            type="button"
+            @click="setTab(t.id)"
+            :class="[
+              'px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors',
+              tab === t.id ? 'bg-white shadow-sm ' + t.activeText : 'text-gray-500 hover:text-gray-700',
+            ]"
+          >
+            {{ t.label }}
+            <span class="text-xs font-normal text-gray-400">{{ counts[t.id] ?? '' }}</span>
+          </button>
+        </div>
+        <label v-if="rows.length" class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            class="w-4 h-4 accent-amber-600"
+            :checked="allVisibleSelected"
+            @change="toggleAllVisible"
+          />
+          Tout sélectionner
+        </label>
       </div>
 
       <p v-if="activeClient" class="text-xs text-amber-700 mb-3">
@@ -64,8 +75,14 @@
         Client « {{ activeClient }} » · boutique : notes · sur commande : client ou notes
       </p>
 
+      <div v-if="notice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-sm mb-3 flex items-start gap-2">
+        <i class="ri-checkbox-circle-line text-lg leading-5"></i>
+        <span class="flex-1">{{ notice }}</span>
+        <button type="button" class="text-emerald-600" @click="notice = ''"><i class="ri-close-line"></i></button>
+      </div>
+
       <div class="space-y-3">
-        <div v-if="error" class="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-sm">{{ error }}</div>
+        <div v-if="error" class="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-sm whitespace-pre-line">{{ error }}</div>
 
         <div v-if="loading" class="py-12 text-center text-gray-400">
           <i class="ri-loader-4-line animate-spin text-3xl"></i>
@@ -77,35 +94,53 @@
 
         <article
           v-for="row in rows"
-          :key="row.space + '-' + row.nid"
-          class="bg-white border border-gray-100 rounded-2xl shadow-sm p-4 cursor-pointer hover:border-amber-200"
+          :key="keyOf(row)"
+          :class="[
+            'bg-white border rounded-2xl shadow-sm p-4 cursor-pointer flex gap-3',
+            isSelected(row) ? 'border-amber-400 ring-2 ring-amber-100' : 'border-gray-100 hover:border-amber-200',
+          ]"
           @click="openRow(row)"
         >
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0 flex-1">
-              <span
-                :class="[
-                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide',
-                  row.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700',
-                ]"
-              >
-                {{ row.space === 'boutique' ? 'Boutique' : 'Sur commande' }}
-              </span>
-              <p class="text-sm font-bold text-gray-900 leading-snug break-words mt-1">
-                {{ row.title || (row.space === 'boutique' ? `Vente #${row.nid}` : `Commande #${row.nid}`) }}
-              </p>
+          <label class="pt-0.5 -m-2 p-2 shrink-0 cursor-pointer" @click.stop>
+            <input
+              type="checkbox"
+              class="w-5 h-5 accent-amber-600"
+              :checked="isSelected(row)"
+              @change="toggleRow(row)"
+            />
+          </label>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <span
+                  :class="[
+                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide',
+                    row.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700',
+                  ]"
+                >
+                  {{ row.space === 'boutique' ? 'Boutique' : 'Sur commande' }}
+                </span>
+                <p class="text-sm font-bold text-gray-900 leading-snug break-words mt-1">
+                  {{ row.title || (row.space === 'boutique' ? `Vente #${row.nid}` : `Commande #${row.nid}`) }}
+                </p>
+              </div>
+              <span class="shrink-0 text-[10px] text-gray-400 pt-0.5">#{{ row.nid }}</span>
             </div>
-            <span class="shrink-0 text-[10px] text-gray-400 pt-0.5">#{{ row.nid }}</span>
+            <div class="flex items-center justify-between gap-2 mt-1">
+              <p class="text-lg font-black text-amber-700">{{ formatPrice(row.total) }} Ar</p>
+              <span :class="['text-xs font-semibold px-2 py-0.5 rounded-lg', statusClass(row)]">{{ statusLabel(row) }}</span>
+            </div>
+            <p v-if="row.client_name" class="text-xs text-gray-600 flex items-center gap-1 mt-1">
+              <i class="ri-user-line text-gray-400"></i><span class="break-words">{{ row.client_name }}</span>
+            </p>
+            <p v-if="row.notes" class="text-xs text-gray-500 mt-0.5 line-clamp-3 break-words whitespace-pre-line">{{ row.notes }}</p>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-gray-400">
+              <span>{{ formatDateTime(row.created) }}</span>
+              <span v-if="row.date_paiement" class="text-emerald-700 font-semibold">
+                <i class="ri-wallet-3-line"></i> Payé le {{ formatYmd(row.date_paiement) }}
+              </span>
+            </div>
           </div>
-          <div class="flex items-center justify-between gap-2 mt-1">
-            <p class="text-lg font-black text-amber-700">{{ formatPrice(row.total) }} Ar</p>
-            <span :class="['text-xs font-semibold px-2 py-0.5 rounded-lg', statusClass(row)]">{{ statusLabel(row) }}</span>
-          </div>
-          <p v-if="row.client_name" class="text-xs text-gray-600 flex items-center gap-1 mt-1">
-            <i class="ri-user-line text-gray-400"></i><span class="break-words">{{ row.client_name }}</span>
-          </p>
-          <p v-if="row.notes" class="text-xs text-gray-500 mt-0.5 line-clamp-3 break-words whitespace-pre-line">{{ row.notes }}</p>
-          <p class="text-[11px] text-gray-400 mt-1">{{ formatDateTime(row.created) }}</p>
         </article>
 
         <div v-if="hasMore && !loading" class="text-center">
@@ -121,14 +156,134 @@
         </div>
       </div>
     </main>
+
+    <!-- Barre de sélection -->
+    <div v-if="selectedCount" class="fixed bottom-4 left-0 right-0 z-40 px-4 lg:pl-72 pointer-events-none">
+      <div class="max-w-3xl mx-auto lg:mx-0 bg-gray-900 text-white rounded-2xl shadow-lg px-4 py-3 flex items-center gap-3 pointer-events-auto">
+        <i class="ri-shopping-basket-2-line text-xl text-amber-400"></i>
+        <div class="flex-1 min-w-0 text-sm">
+          <span class="font-bold">{{ selectedCount }}</span> sélectionnée(s)
+          <span class="text-gray-400 text-xs block sm:inline sm:ml-1">
+            {{ selectedBoutique.length }} boutique · {{ selectedCommande.length }} sur commande
+          </span>
+        </div>
+        <button type="button" class="px-3 py-2 rounded-lg text-sm text-gray-300 hover:bg-gray-800" @click="clearSelection">Vider</button>
+        <button type="button" class="px-4 py-2 rounded-lg bg-amber-500 text-gray-900 text-sm font-bold hover:bg-amber-400 text-left leading-tight" @click="openForm">
+          Modifier
+          <span class="block text-xs font-semibold">{{ formatPrice(selectedTotal) }} Ar</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Formulaire de mise à jour groupée -->
+    <div v-if="formOpen" class="fixed inset-0 z-[60] bg-black/40 flex items-end sm:items-center justify-center" @click.self="closeForm">
+      <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between px-5 pt-4 pb-2">
+          <h2 class="text-base font-bold text-gray-900">Modifier {{ selectedCount }} commande(s)</h2>
+          <button type="button" class="p-1 text-gray-400 hover:text-gray-600" :disabled="saving" @click="closeForm">
+            <i class="ri-close-line text-xl"></i>
+          </button>
+        </div>
+        <div class="mx-5 mb-2 rounded-xl bg-amber-50 border border-amber-100 px-4 py-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-amber-800 uppercase tracking-wide">Montant total</span>
+            <span class="text-xl font-black text-amber-700">{{ formatPrice(selectedTotal) }} Ar</span>
+          </div>
+          <div class="flex flex-wrap justify-between gap-x-3 text-xs text-gray-500 mt-1">
+            <span v-if="selectedBoutique.length">Boutique ({{ selectedBoutique.length }}) : {{ formatPrice(sumTotal(selectedBoutique)) }} Ar</span>
+            <span v-if="selectedCommande.length">Sur commande ({{ selectedCommande.length }}) : {{ formatPrice(sumTotal(selectedCommande)) }} Ar</span>
+          </div>
+        </div>
+        <p class="px-5 text-xs text-gray-500">Laissez un champ vide pour ne pas le changer.</p>
+
+        <div class="px-5 py-4 space-y-4">
+          <label v-if="selectedBoutique.length" class="block">
+            <span class="text-xs font-semibold text-gray-600">Statut boutique ({{ selectedBoutique.length }})</span>
+            <select v-model="form.statusBoutique" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm bg-white">
+              <option value="">— Ne pas changer —</option>
+              <option v-for="opt in boutiqueStatusOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+            </select>
+            <span v-if="form.statusBoutique === 'annuler'" class="text-xs text-red-600 mt-1 block">
+              L'annulation remet les produits en stock.
+            </span>
+          </label>
+
+          <label v-if="selectedCommande.length" class="block">
+            <span class="text-xs font-semibold text-gray-600">Statut sur commande ({{ selectedCommande.length }})</span>
+            <select v-model="form.statusCommande" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm bg-white">
+              <option value="">— Ne pas changer —</option>
+              <option v-for="opt in commandeStatusOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+            </select>
+          </label>
+
+          <div>
+            <span class="text-xs font-semibold text-gray-600">Notes</span>
+            <textarea
+              v-model="form.notes"
+              rows="3"
+              placeholder="Texte à ajouter aux notes…"
+              class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-base sm:text-sm"
+            ></textarea>
+            <div class="flex gap-4 mt-1 text-xs text-gray-600">
+              <label class="flex items-center gap-1 cursor-pointer">
+                <input v-model="form.notesMode" type="radio" value="append" class="accent-amber-600" /> Ajouter à la suite
+              </label>
+              <label class="flex items-center gap-1 cursor-pointer">
+                <input v-model="form.notesMode" type="radio" value="replace" class="accent-amber-600" /> Remplacer
+              </label>
+            </div>
+            <span v-if="form.notesMode === 'replace' && form.notes.trim()" class="text-xs text-orange-600 mt-1 block">
+              Attention : en boutique le nom du client est dans les notes, il sera remplacé.
+            </span>
+          </div>
+
+          <div>
+            <span class="text-xs font-semibold text-gray-600">Date de paiement</span>
+            <input
+              v-model="form.datePaiement"
+              type="date"
+              :disabled="form.clearDate"
+              class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-base sm:text-sm disabled:bg-gray-100"
+            />
+            <label class="flex items-center gap-1 mt-1 text-xs text-gray-600 cursor-pointer">
+              <input v-model="form.clearDate" type="checkbox" class="accent-amber-600" /> Effacer la date de paiement
+            </label>
+          </div>
+
+          <div v-if="formError" class="bg-red-50 border border-red-200 text-red-700 rounded-lg p-2 text-xs whitespace-pre-line">{{ formError }}</div>
+        </div>
+
+        <div class="px-5 pb-5 flex gap-2">
+          <button type="button" class="flex-1 px-4 py-2.5 rounded-lg border border-gray-200 text-sm font-semibold text-gray-700" :disabled="saving" @click="closeForm">
+            Annuler
+          </button>
+          <button
+            type="button"
+            class="flex-1 px-4 py-2.5 rounded-lg bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 disabled:opacity-50"
+            :disabled="saving || !formHasChanges"
+            @click="saveForm"
+          >
+            <i v-if="saving" class="ri-loader-4-line animate-spin mr-1"></i>
+            {{ saving ? `Enregistrement… ${progress}` : 'Enregistrer' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getFinanceOrders } from '../../services/api';
-import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
+import {
+  getFinanceOrders,
+  bulkUpdateFinanceOrders,
+  saveItem,
+  updateOrderLocalStatus,
+  cancelOrderLocal,
+} from '../../services/api';
+import { STATUS_LABELS as COMMANDE_STATUS_LABELS, statusOptions } from '../eroso_commande/orderCommandeShared';
+import { ORDER_LOCAL_STATUS_OPTIONS } from '../orderLocalShared';
 
 // Route : /dashboard/commandes?client=texte&space=total|boutique|commande
 const route = useRoute();
@@ -149,6 +304,8 @@ const BOUTIQUE_STATUS_LABELS = {
 };
 const PAID = { boutique: ['livre_p'], commande: ['payer_recue'] };
 const PENDING = { boutique: ['sortie'], commande: ['en_livraison'] };
+const boutiqueStatusOptions = ORDER_LOCAL_STATUS_OPTIONS;
+const commandeStatusOptions = statusOptions();
 
 const initialTab = typeof route.query.space === 'string' && tabs.some((t) => t.id === route.query.space) ? route.query.space : 'total';
 const tab = ref(initialTab);
@@ -161,10 +318,64 @@ const page = ref(0);
 const loading = ref(false);
 const loadingMore = ref(false);
 const error = ref('');
+const notice = ref('');
 let searchTimer = null;
 let requestId = 0;
 
+// Sélection type « panier » : conservée entre onglets / recherches.
+const selected = ref(new Map());
+const formOpen = ref(false);
+const saving = ref(false);
+const progress = ref('');
+const formError = ref('');
+const form = reactive({ statusBoutique: '', statusCommande: '', notes: '', notesMode: 'append', datePaiement: '', clearDate: false });
+
 const hasMore = computed(() => rows.value.length < total.value);
+const selectedCount = computed(() => selected.value.size);
+const selectedItems = computed(() => [...selected.value.values()]);
+const selectedBoutique = computed(() => selectedItems.value.filter((r) => r.space === 'boutique'));
+const selectedCommande = computed(() => selectedItems.value.filter((r) => r.space === 'commande'));
+const selectedTotal = computed(() => sumTotal(selectedItems.value));
+const allVisibleSelected = computed(() => rows.value.length > 0 && rows.value.every((r) => selected.value.has(keyOf(r))));
+const formHasChanges = computed(
+  () =>
+    (selectedBoutique.value.length && form.statusBoutique) ||
+    (selectedCommande.value.length && form.statusCommande) ||
+    form.notes.trim() ||
+    form.datePaiement ||
+    form.clearDate,
+);
+
+function sumTotal(list) {
+  return list.reduce((sum, r) => sum + (Number(r.total) || 0), 0);
+}
+
+function keyOf(row) {
+  return `${row.space}-${row.nid}`;
+}
+
+function isSelected(row) {
+  return selected.value.has(keyOf(row));
+}
+
+function toggleRow(row) {
+  const next = new Map(selected.value);
+  const k = keyOf(row);
+  if (next.has(k)) next.delete(k);
+  else next.set(k, row);
+  selected.value = next;
+}
+
+function toggleAllVisible() {
+  const next = new Map(selected.value);
+  if (allVisibleSelected.value) rows.value.forEach((r) => next.delete(keyOf(r)));
+  else rows.value.forEach((r) => next.set(keyOf(r), r));
+  selected.value = next;
+}
+
+function clearSelection() {
+  selected.value = new Map();
+}
 
 function clientParam() {
   const q = searchQuery.value.trim();
@@ -202,6 +413,14 @@ async function fetchRows(append = false) {
     activeClient.value = res.data?.client || '';
     page.value = nextPage;
     if (append && !list.length) total.value = rows.value.length;
+    // Rafraîchir les données des commandes déjà sélectionnées.
+    if (selected.value.size) {
+      const next = new Map(selected.value);
+      list.forEach((r) => {
+        if (next.has(keyOf(r))) next.set(keyOf(r), r);
+      });
+      selected.value = next;
+    }
   } catch (e) {
     if (id !== requestId) return;
     error.value = e?.response?.data?.message || 'Impossible de charger les commandes.';
@@ -212,6 +431,101 @@ async function fetchRows(append = false) {
       loadingMore.value = false;
     }
   }
+}
+
+function openForm() {
+  Object.assign(form, { statusBoutique: '', statusCommande: '', notes: '', notesMode: 'append', datePaiement: '', clearDate: false });
+  formError.value = '';
+  progress.value = '';
+  formOpen.value = true;
+}
+
+function closeForm() {
+  if (!saving.value) formOpen.value = false;
+}
+
+async function saveForm() {
+  if (saving.value || !formHasChanges.value) return;
+  const statusBoutique = selectedBoutique.value.length ? form.statusBoutique : '';
+  const statusCommande = selectedCommande.value.length ? form.statusCommande : '';
+  const notes = form.notes.trim();
+
+  if (statusBoutique === 'annuler') {
+    const n = selectedBoutique.value.filter((r) => r.status !== 'annuler').length;
+    if (n && !window.confirm(`Annuler ${n} vente(s) boutique ? Les produits seront remis en stock.`)) return;
+  }
+
+  saving.value = true;
+  formError.value = '';
+  const errors = [];
+  const items = selectedItems.value;
+  const failed = new Set();
+
+  // 1) Notes + date de paiement (un seul appel).
+  if (notes || form.datePaiement || form.clearDate) {
+    progress.value = 'notes / date';
+    try {
+      const res = await bulkUpdateFinanceOrders({
+        items: items.map((r) => ({ space: r.space, nid: r.nid })),
+        notes,
+        notes_mode: form.notesMode,
+        date_paiement: form.clearDate ? '' : form.datePaiement,
+        clear_date_paiement: form.clearDate,
+      });
+      (res.data?.errors || []).forEach((e) => {
+        errors.push(`#${e.nid} : ${e.message}`);
+        failed.add(`${e.space}-${e.nid}`);
+      });
+    } catch (e) {
+      errors.push(e?.response?.data?.message || 'Erreur lors de la mise à jour des notes / date.');
+      items.forEach((r) => failed.add(keyOf(r)));
+    }
+  }
+
+  // 2) Statuts, commande par commande (mêmes API que les autres pages).
+  const token = localStorage.getItem('token') || '';
+  const statusJobs = [
+    ...(statusBoutique ? selectedBoutique.value.filter((r) => r.status !== statusBoutique).map((r) => [r, statusBoutique]) : []),
+    ...(statusCommande ? selectedCommande.value.filter((r) => r.status !== statusCommande).map((r) => [r, statusCommande]) : []),
+  ];
+  let done = 0;
+  for (const [row, target] of statusJobs) {
+    done += 1;
+    progress.value = `${done}/${statusJobs.length}`;
+    try {
+      if (row.space === 'commande') {
+        const res = await saveItem({ entity_type: 'node', bundle: 'order_commande', nid: row.nid, field_status_commande: target });
+        if (res.data?.status !== true) throw new Error(res.data?.message || 'Échec de la mise à jour.');
+      } else {
+        const res = target === 'annuler'
+          ? await cancelOrderLocal({ nid: row.nid, token })
+          : await updateOrderLocalStatus({ nid: row.nid, status: target, token });
+        if (!res?.data?.status) throw new Error(res?.data?.message || 'Erreur mise à jour.');
+      }
+    } catch (e) {
+      errors.push(`#${row.nid} : ${e?.response?.data?.message || e?.message || 'Erreur statut'}`);
+      failed.add(keyOf(row));
+    }
+  }
+
+  saving.value = false;
+  progress.value = '';
+  const okCount = items.filter((r) => !failed.has(keyOf(r))).length;
+
+  // Garder sélectionnées uniquement les commandes en erreur.
+  const next = new Map();
+  items.forEach((r) => {
+    if (failed.has(keyOf(r))) next.set(keyOf(r), r);
+  });
+  selected.value = next;
+
+  if (errors.length) {
+    formError.value = `${okCount} commande(s) mise(s) à jour, ${failed.size} en erreur :\n${errors.join('\n')}`;
+  } else {
+    formOpen.value = false;
+    notice.value = `${okCount} commande(s) mise(s) à jour.`;
+  }
+  fetchRows(false);
 }
 
 function setTab(id) {
@@ -253,6 +567,11 @@ function statusClass(row) {
 
 function formatPrice(value) {
   return Math.round(Number(value) || 0).toLocaleString('fr-FR');
+}
+
+function formatYmd(ymd) {
+  const [y, m, d] = String(ymd).split('-');
+  return d ? `${d}/${m}/${y}` : ymd;
 }
 
 function formatDateTime(ts) {

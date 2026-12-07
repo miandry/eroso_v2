@@ -83,6 +83,11 @@
           <span class="text-sm font-medium">État financier</span>
         </router-link>
 
+        <router-link to="/dashboard/commandes" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
+          <i class="ri-file-list-3-line text-lg"></i>
+          <span class="text-sm font-medium">Commandes</span>
+        </router-link>
+
         <router-link to="/dashboard/categories" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
           <i class="ri-price-tag-3-line text-lg"></i>
           <span class="text-sm font-medium">Ventes par catégorie</span>
