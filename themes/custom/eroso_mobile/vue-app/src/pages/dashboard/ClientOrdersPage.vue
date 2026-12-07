@@ -322,8 +322,26 @@ const notice = ref('');
 let searchTimer = null;
 let requestId = 0;
 
-// Sélection type « panier » : conservée entre onglets / recherches.
-const selected = ref(new Map());
+// Sélection type « panier » : conservée entre onglets / recherches, et
+// en sessionStorage pour survivre à l'ouverture du détail d'une commande.
+const SELECTION_KEY = 'eroso_dashboard_commandes_selection';
+function loadSelection() {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(SELECTION_KEY) || '[]');
+    return new Map(Array.isArray(list) ? list.filter((r) => r && r.space && r.nid).map((r) => [`${r.space}-${r.nid}`, r]) : []);
+  } catch {
+    return new Map();
+  }
+}
+const selected = ref(loadSelection());
+watch(selected, (map) => {
+  try {
+    if (map.size) sessionStorage.setItem(SELECTION_KEY, JSON.stringify([...map.values()]));
+    else sessionStorage.removeItem(SELECTION_KEY);
+  } catch {
+    // stockage indisponible : la sélection reste en mémoire.
+  }
+});
 const formOpen = ref(false);
 const saving = ref(false);
 const progress = ref('');
