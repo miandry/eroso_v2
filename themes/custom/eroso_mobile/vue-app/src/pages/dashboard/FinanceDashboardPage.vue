@@ -8,15 +8,26 @@
           </button>
           <h1 class="text-lg font-semibold text-gray-900 truncate">État financier</h1>
         </div>
-        <button
-          type="button"
-          @click="load"
-          :disabled="loading"
-          class="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50"
-          title="Actualiser"
-        >
-          <i :class="['ri-refresh-line text-lg', loading ? 'animate-spin' : '']"></i>
-        </button>
+        <div class="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            @click="router.push('/dashboard/commandes')"
+            class="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 text-sm font-semibold hover:bg-amber-100"
+            title="Toutes les commandes (boutique + sur commande) avec recherche client"
+          >
+            <i class="ri-file-list-3-line"></i>
+            <span>Commandes</span>
+          </button>
+          <button
+            type="button"
+            @click="load"
+            :disabled="loading"
+            class="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50"
+            title="Actualiser"
+          >
+            <i :class="['ri-refresh-line text-lg', loading ? 'animate-spin' : '']"></i>
+          </button>
+        </div>
       </div>
     </nav>
 

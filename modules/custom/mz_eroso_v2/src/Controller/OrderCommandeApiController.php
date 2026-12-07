@@ -23,7 +23,7 @@ class OrderCommandeApiController extends ControllerBase {
    * - pager : index de page depuis 0
    * - sort[val], sort[op] : tri (défaut created DESC)
    * - filters[field_status_commande][val] : filtre statut (valeur machine)
-   * - search : ≥ 2 car. — titre, field_info, nom ou SKU produit (lignes panier)
+   * - search : ≥ 2 car. — titre, field_info, nom du client (field_client), nom ou SKU produit (lignes panier)
    * - date_from, date_to : Y-m-d (optionnel) — filtre sur created (timezone site)
    *
    * Réponse : { "rows": [ ... entity_parser node ... ], "total": int }
@@ -192,6 +192,16 @@ class OrderCommandeApiController extends ControllerBase {
       $or = $query->orConditionGroup();
       $or->condition('title', $search, 'CONTAINS');
       $or->condition('field_info', $search, 'CONTAINS');
+
+      // Nom du client (nœud référencé par field_client).
+      $client_ids = \Drupal::entityQuery('node')->accessCheck(FALSE)
+        ->condition('type', 'client')
+        ->condition('title', $search, 'CONTAINS')
+        ->range(0, 500)
+        ->execute();
+      if (!empty($client_ids)) {
+        $or->condition('field_client', array_values($client_ids), 'IN');
+      }
 
       $pq = \Drupal::entityQuery('node')->accessCheck(FALSE)
         ->condition('type', 'product_commande');

@@ -134,6 +134,14 @@ mz_eroso_v2.api.finance.categories:
     _access: 'TRUE'
   methods: [GET]
 
+mz_eroso_v2.api.finance.orders:
+  path: '/api_solutions/api/v2/mz_eroso/finance/orders'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\FinanceDashboardController::orders'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
 mz_eroso_v2.api.finance.anomalies:
   path: '/api_solutions/api/v2/mz_eroso/finance/anomalies'
   defaults:

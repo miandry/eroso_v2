@@ -12,6 +12,8 @@ use Symfony\Component\HttpFoundation\Request;
  * GET /api_solutions/api/v2/mz_eroso/finance/summary
  *   ?period=week|month|year
  *   &date_from=Y-m-d&date_to=Y-m-d (optionnels, défaut selon la période)
+ *   &client=texte (optionnel, ≥ 2 car.) : boutique → notes (field_info) ;
+ *     sur commande → nom du client (field_client) ou notes.
  *
  * Chiffre d'affaires = total des commandes non annulées.
  * Encaissé = commandes payées (boutique : Livré P ; sur commande : Payé reçu).
@@ -64,6 +66,7 @@ class FinanceDashboardController extends ControllerBase {
     $tz = new \DateTimeZone(date_default_timezone_get());
     [$from, $to] = $this->resolveRange($request, $period, $tz);
 
+    $client = $this->clientParam($request);
     $buckets = $this->buildBuckets($period, $from, $to);
     $totals = [];
     $by_status = [];
@@ -72,7 +75,7 @@ class FinanceDashboardController extends ControllerBase {
       foreach (self::SPACES as $space => $def) {
         $totals[$space] = $this->emptyMetrics();
         $by_status[$space] = [];
-        foreach ($this->loadOrders($def, $from->getTimestamp(), $to->getTimestamp()) as $order) {
+        foreach ($this->loadOrders($def, $from->getTimestamp(), $to->getTimestamp(), $client) as $order) {
           $status = $def['status_aliases'][$order['status']] ?? $order['status'];
           $by_status[$space][$status] = $by_status[$space][$status] ?? ['count' => 0, 'amount' => 0.0];
           $by_status[$space][$status]['count']++;
@@ -111,10 +114,134 @@ class FinanceDashboardController extends ControllerBase {
       'period' => $period,
       'date_from' => $from->format('Y-m-d'),
       'date_to' => $to->format('Y-m-d'),
+      'client' => $client,
       'totals' => $totals,
       'series' => $series,
       'by_status' => $by_status,
     ]);
+  }
+
+  /**
+   * Liste combinée des commandes boutique + sur commande, plus récentes d'abord.
+   *
+   * GET /api_solutions/api/v2/mz_eroso/finance/orders
+   *   ?space=total|boutique|commande
+   *   &client=texte (≥ 2 car.) : boutique → notes (field_info) ;
+   *     sur commande → nom du client (field_client) ou notes.
+   *   &page=0&limit=30
+   */
+  public function orders(Request $request): JsonResponse {
+    if ($denied = $this->denyUnlessAdmin($request)) {
+      return $denied;
+    }
+
+    $space = (string) $request->query->get('space', 'total');
+    $spaces = isset(self::SPACES[$space]) ? [$space] : array_keys(self::SPACES);
+    $client = $this->clientParam($request);
+    $limit = max(1, min(100, (int) $request->query->get('limit', 30)));
+    $page = max(0, (int) $request->query->get('page', 0));
+    $offset = $page * $limit;
+
+    try {
+      $counts = [];
+      foreach (self::SPACES as $space_id => $def) {
+        $counts[$space_id] = $this->countListOrders($def, $client);
+      }
+
+      $merged = [];
+      foreach ($spaces as $space_id) {
+        foreach ($this->loadListOrders(self::SPACES[$space_id], $client, $offset + $limit) as $row) {
+          $row['space'] = $space_id;
+          $merged[] = $row;
+        }
+      }
+      usort($merged, static fn ($a, $b) => [$b['created'], $b['nid']] <=> [$a['created'], $a['nid']]);
+      $rows = array_slice($merged, $offset, $limit);
+    }
+    catch (\Throwable $e) {
+      $this->getLogger('mz_eroso_v2')->error('finance orders: @msg', ['@msg' => $e->getMessage()]);
+      return new JsonResponse(['status' => FALSE, 'message' => 'Erreur lors du chargement des commandes.'], 500);
+    }
+
+    $total = 0;
+    foreach ($spaces as $space_id) {
+      $total += $counts[$space_id];
+    }
+
+    return new JsonResponse([
+      'status' => TRUE,
+      'client' => $client,
+      'space' => count($spaces) === 1 ? $spaces[0] : 'total',
+      'page' => $page,
+      'limit' => $limit,
+      'total' => $total,
+      'counts' => $counts + ['total' => array_sum($counts)],
+      'rows' => $rows,
+    ]);
+  }
+
+  private function listQuery(array $def, string $client) {
+    $db = \Drupal::database();
+    $query = $db->select('node_field_data', 'n');
+    $query->condition('n.type', $def['bundle']);
+    $query->condition('n.default_langcode', 1);
+    $this->applyClientFilter($query, 'n', $def, $client);
+    return $query;
+  }
+
+  private function countListOrders(array $def, string $client): int {
+    $query = $this->listQuery($def, $client);
+    $query->addExpression('COUNT(n.nid)', 'cnt');
+    return (int) $query->execute()->fetchField();
+  }
+
+  /**
+   * Commandes (plus récentes d'abord) avec total, statut, notes et client.
+   */
+  private function loadListOrders(array $def, string $client, int $max): array {
+    $db = \Drupal::database();
+    $schema = $db->schema();
+    $query = $this->listQuery($def, $client);
+    $query->leftJoin('node__field_total', 't', 't.entity_id = n.nid AND t.deleted = 0');
+    $query->leftJoin('node__' . $def['status_field'], 's', 's.entity_id = n.nid AND s.deleted = 0');
+    $query->addField('n', 'nid');
+    $query->addField('n', 'title');
+    $query->addField('n', 'created');
+    $query->addField('t', 'field_total_value', 'total');
+    $query->addField('s', $def['status_field'] . '_value', 'status');
+    if ($schema->tableExists('node__field_info')) {
+      $query->leftJoin('node__field_info', 'fi', 'fi.entity_id = n.nid AND fi.deleted = 0');
+      $query->addField('fi', 'field_info_value', 'notes');
+    }
+    if ($def['bundle'] === 'order_commande' && $schema->tableExists('node__field_client')) {
+      $query->leftJoin('node__field_client', 'fc', 'fc.entity_id = n.nid AND fc.deleted = 0');
+      $query->leftJoin('node_field_data', 'cn', 'cn.nid = fc.field_client_target_id AND cn.default_langcode = 1');
+      $query->addField('cn', 'title', 'client_name');
+    }
+    $query->orderBy('n.created', 'DESC');
+    $query->orderBy('n.nid', 'DESC');
+    $query->range(0, $max);
+
+    $rows = [];
+    $seen = [];
+    foreach ($query->execute() as $row) {
+      $nid = (int) $row->nid;
+      if (isset($seen[$nid])) {
+        continue;
+      }
+      $seen[$nid] = TRUE;
+      $status = (string) ($row->status ?? '');
+      $rows[] = [
+        'nid' => $nid,
+        'title' => (string) ($row->title ?? ''),
+        'created' => (int) $row->created,
+        'total' => (float) ($row->total ?? 0),
+        'status' => $def['status_aliases'][$status] ?? $status,
+        'notes' => isset($row->notes) ? (string) $row->notes : '',
+        'client_name' => isset($row->client_name) ? (string) $row->client_name : '',
+      ];
+    }
+    return $rows;
   }
 
   /**
@@ -141,11 +268,12 @@ class FinanceDashboardController extends ControllerBase {
     $tz = new \DateTimeZone(date_default_timezone_get());
     [$from, $to] = $this->resolveRange($request, $period, $tz);
 
+    $client = $this->clientParam($request);
     $categories = [];
     $totals = ['quantity' => 0.0, 'revenue' => 0.0, 'cost' => 0.0, 'lines' => 0];
     try {
       foreach ($spaces as $space_id) {
-        foreach ($this->loadSoldLines(self::SPACES[$space_id], $from->getTimestamp(), $to->getTimestamp()) as $line) {
+        foreach ($this->loadSoldLines(self::SPACES[$space_id], $from->getTimestamp(), $to->getTimestamp(), $client) as $line) {
           $tid = $line['tid'];
           if (!isset($categories[$tid])) {
             $categories[$tid] = [
@@ -234,6 +362,7 @@ class FinanceDashboardController extends ControllerBase {
       'period' => $period,
       'date_from' => $from->format('Y-m-d'),
       'date_to' => $to->format('Y-m-d'),
+      'client' => $client,
       'totals' => $totals,
       'categories' => $rows,
     ]);
@@ -246,7 +375,7 @@ class FinanceDashboardController extends ControllerBase {
    * (boutique : field_prix_vente du produit ; sur commande : field_price de
    * la ligne cart_commande).
    */
-  private function loadSoldLines(array $def, int $from, int $to): array {
+  private function loadSoldLines(array $def, int $from, int $to, string $client = ''): array {
     $db = \Drupal::database();
     $is_boutique = $def['cart_bundle'] === 'cart';
 
@@ -280,6 +409,7 @@ class FinanceDashboardController extends ControllerBase {
       ->isNull('s.' . $def['status_field'] . '_value')
       ->condition('s.' . $def['status_field'] . '_value', $def['cancelled'], 'NOT IN');
     $query->condition($not_cancelled);
+    $this->applyClientFilter($query, 'o', $def, $client);
 
     $lines = [];
     foreach ($query->execute() as $row) {
@@ -339,7 +469,7 @@ class FinanceDashboardController extends ControllerBase {
    *
    * @return array<int, array{nid: int, created: int, total: float, status: string, cost: float, lines_without_cost: int}>
    */
-  private function loadOrders(array $def, int $from, int $to): array {
+  private function loadOrders(array $def, int $from, int $to, string $client = ''): array {
     $db = \Drupal::database();
 
     $query = $db->select('node_field_data', 'n');
@@ -352,6 +482,7 @@ class FinanceDashboardController extends ControllerBase {
     $query->condition('n.type', $def['bundle']);
     $query->condition('n.default_langcode', 1);
     $query->condition('n.created', [$from, $to], 'BETWEEN');
+    $this->applyClientFilter($query, 'n', $def, $client);
     $rows = $query->execute()->fetchAllAssoc('nid', \PDO::FETCH_ASSOC);
     if (empty($rows)) {
       return [];
@@ -414,6 +545,59 @@ class FinanceDashboardController extends ControllerBase {
       }
     }
     return $costs;
+  }
+
+  /**
+   * Texte de recherche client (≥ 2 caractères), sinon chaîne vide.
+   */
+  private function clientParam(Request $request): string {
+    $client = trim((string) $request->query->get('client', ''));
+    return mb_strlen($client) >= 2 ? mb_substr($client, 0, 100) : '';
+  }
+
+  /**
+   * Restreint les commandes à un client.
+   *
+   * Boutique : le nom du client est dans les notes (field_info).
+   * Sur commande : nom du nœud client (field_client) ou notes (field_info).
+   */
+  private function applyClientFilter($query, string $alias, array $def, string $client): void {
+    if ($client === '') {
+      return;
+    }
+    $db = \Drupal::database();
+    $schema = $db->schema();
+    $like = '%' . $db->escapeLike($client) . '%';
+    $or = $query->orConditionGroup();
+    $has_condition = FALSE;
+
+    if ($schema->tableExists('node__field_info')) {
+      $info = $db->select('node__field_info', 'fi');
+      $info->addField('fi', 'entity_id');
+      $info->condition('fi.bundle', $def['bundle']);
+      $info->condition('fi.deleted', 0);
+      $info->condition('fi.field_info_value', $like, 'LIKE');
+      $or->condition($alias . '.nid', $info, 'IN');
+      $has_condition = TRUE;
+    }
+
+    if ($def['bundle'] === 'order_commande' && $schema->tableExists('node__field_client')) {
+      $by_client = $db->select('node__field_client', 'fc');
+      $by_client->innerJoin('node_field_data', 'cn', 'cn.nid = fc.field_client_target_id AND cn.default_langcode = 1');
+      $by_client->addField('fc', 'entity_id');
+      $by_client->condition('fc.bundle', $def['bundle']);
+      $by_client->condition('fc.deleted', 0);
+      $by_client->condition('cn.title', $like, 'LIKE');
+      $or->condition($alias . '.nid', $by_client, 'IN');
+      $has_condition = TRUE;
+    }
+
+    if ($has_condition) {
+      $query->condition($or);
+    }
+    else {
+      $query->where('1 = 0');
+    }
   }
 
   private function addOrder(array &$metrics, array $order, array $def): void {

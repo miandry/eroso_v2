@@ -175,7 +175,7 @@ const loadingMore = ref(false);
 const error = ref('');
 const savingNid = ref(null);
 const nextStatus = reactive({});
-const searchQuery = ref('');
+const searchQuery = ref(typeof route.query.client === 'string' ? route.query.client : '');
 let searchTimer = null;
 
 const isCommande = computed(() => props.space === 'commande');

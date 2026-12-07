@@ -278,6 +278,11 @@ export function getFinanceSummary(params = {}) {
   return api.get('api_solutions/api/v2/mz_eroso/finance/summary', { params });
 }
 
+/** Commandes boutique + sur commande, plus récentes d'abord. params: { space, client, page, limit } */
+export function getFinanceOrders(params = {}) {
+  return api.get('api_solutions/api/v2/mz_eroso/finance/orders', { params });
+}
+
 /** Contrôles d'anomalies : commandes, stock, catalogue. */
 export function getFinanceAnomalies() {
   return api.get('api_solutions/api/v2/mz_eroso/finance/anomalies');
