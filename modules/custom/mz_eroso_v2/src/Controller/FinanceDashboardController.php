@@ -31,6 +31,8 @@ class FinanceDashboardController extends ControllerBase {
       'paid' => ['livre_p', 'payer', 'finalisee'],
       'pending' => ['sortie'],
       'cancelled' => ['annuler', 'annule'],
+      // Demandes web pas encore confirmées : hors chiffres.
+      'excluded' => ['demande_web'],
       'status_aliases' => [
         'payer' => 'livre_p',
         'finalisee' => 'livre_p',
@@ -47,6 +49,7 @@ class FinanceDashboardController extends ControllerBase {
       'paid' => ['payer_recue'],
       'pending' => ['en_livraison'],
       'cancelled' => ['annuler'],
+      'excluded' => ['demande_web'],
       'status_aliases' => [],
     ],
   ];
@@ -507,7 +510,7 @@ class FinanceDashboardController extends ControllerBase {
     $query->condition('o.created', [$from, $to], 'BETWEEN');
     $not_cancelled = $query->orConditionGroup()
       ->isNull('s.' . $def['status_field'] . '_value')
-      ->condition('s.' . $def['status_field'] . '_value', $def['cancelled'], 'NOT IN');
+      ->condition('s.' . $def['status_field'] . '_value', array_merge($def['cancelled'], $def['excluded'] ?? []), 'NOT IN');
     $query->condition($not_cancelled);
     $this->applyClientFilter($query, 'o', $def, $client);
 
@@ -702,6 +705,9 @@ class FinanceDashboardController extends ControllerBase {
 
   private function addOrder(array &$metrics, array $order, array $def): void {
     $status = $order['status'];
+    if (in_array($status, $def['excluded'] ?? [], TRUE)) {
+      return;
+    }
     if (in_array($status, $def['cancelled'], TRUE)) {
       $metrics['cancelled_count']++;
       $metrics['cancelled_amount'] += $order['total'];

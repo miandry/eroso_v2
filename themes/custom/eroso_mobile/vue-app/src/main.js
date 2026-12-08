@@ -24,6 +24,10 @@ import OrderDetailCommande from './pages/eroso_commande/OrderDetailCommande.vue'
 import AiSettingsPage from './pages/AiSettingsPage.vue'
 import PublicCatalogPage from './pages/PublicCatalogPage.vue'
 import PublicProductPage from './pages/PublicProductPage.vue'
+import PublicFindPage from './pages/PublicFindPage.vue'
+import PublicPricingSettingsPage from './pages/PublicPricingSettingsPage.vue'
+import DemandesWebPage from './pages/dashboard/DemandesWebPage.vue'
+import CaisseJournalPage from './pages/dashboard/CaisseJournalPage.vue'
 import FinanceDashboardPage from './pages/dashboard/FinanceDashboardPage.vue'
 import CategorySalesPage from './pages/dashboard/CategorySalesPage.vue'
 import AnomaliesPage from './pages/dashboard/AnomaliesPage.vue'
@@ -46,6 +50,7 @@ const spaceLivraison = { space: 'livraison' }
 const routes = [
   { path: '/home', component: PublicCatalogPage, name: 'public-home', meta: { public: true } },
   { path: '/home/:id', component: PublicProductPage, name: 'public-product', meta: { public: true } },
+  { path: '/trouver', component: PublicFindPage, name: 'public-find', meta: { public: true } },
   { path: '/front-desk', component: FrontDeskPage, name: 'front-desk' },
   { path: '/', component: StatisticsPage, meta: spaceBoutique },
   { path: '/login', component: LoginPage, name: 'login' },
@@ -60,6 +65,7 @@ const routes = [
   { path: '/commandes', component: CommandesPage, meta: spaceBoutique },
   { path: '/commandes/en-livraison', component: OrderLocalLivraisonPage, meta: spaceBoutique },
   { path: '/settings', component: AiSettingsPage },
+  { path: '/settings/prix-public', component: PublicPricingSettingsPage },
   { path: '/sur-commande/products', component: ProductListCommande, meta: spaceSurCommande },
   { path: '/sur-commande/caisse', component: CaisseCommandePage, meta: spaceSurCommande },
   { path: '/sur-commande/orders', component: OrderListCommande, meta: spaceSurCommande },
@@ -72,6 +78,8 @@ const routes = [
   { path: '/dashboard/categories', component: CategorySalesPage, meta: spaceDashboard },
   { path: '/dashboard/anomalies', component: AnomaliesPage, meta: spaceDashboard },
   { path: '/dashboard/commandes', component: ClientOrdersPage, meta: spaceDashboard },
+  { path: '/dashboard/demandes-web', component: DemandesWebPage, meta: spaceDashboard },
+  { path: '/dashboard/caisse', component: CaisseJournalPage, meta: spaceDashboard },
   { path: '/dashboard/statut/:space/:status', component: StatusOrdersPage, meta: spaceDashboard },
   { path: '/dashboard/commande/:space/:nid', component: OrderDetailDashboardPage, meta: spaceDashboard },
   { path: '/livraison', component: LivraisonHomePage, meta: spaceLivraison },

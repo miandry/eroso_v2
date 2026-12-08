@@ -297,6 +297,7 @@ const tabs = [
 ];
 const BOUTIQUE_STATUS_LABELS = {
   sortie: 'Sortie',
+  avance_payer: 'Avance payée',
   envoi_livreur: 'Envoi livreur',
   livre_np: 'Livré non payé',
   livre_p: 'Livré payé',

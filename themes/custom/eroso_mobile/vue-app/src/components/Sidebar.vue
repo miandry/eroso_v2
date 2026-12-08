@@ -88,6 +88,16 @@
           <span class="text-sm font-medium">Commandes</span>
         </router-link>
 
+        <router-link to="/dashboard/caisse" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
+          <i class="ri-safe-2-line text-lg"></i>
+          <span class="text-sm font-medium">Caisse (avances)</span>
+        </router-link>
+
+        <router-link to="/dashboard/demandes-web" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
+          <i class="ri-global-line text-lg"></i>
+          <span class="text-sm font-medium">Demandes web</span>
+        </router-link>
+
         <router-link to="/dashboard/categories" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
           <i class="ri-price-tag-3-line text-lg"></i>
           <span class="text-sm font-medium">Ventes par catégorie</span>
@@ -103,6 +113,11 @@
         <router-link to="/settings" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
           <i class="ri-settings-3-line text-lg"></i>
           <span class="text-sm font-medium">Réglages IA</span>
+        </router-link>
+
+        <router-link to="/settings/prix-public" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-amber-50 hover:text-amber-700 group">
+          <i class="ri-money-dollar-circle-line text-lg"></i>
+          <span class="text-sm font-medium">Prix page publique</span>
         </router-link>
       </div>
 

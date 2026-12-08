@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { getLists, getCategories, saveItem, uploadFile, getDetail, indexProductImageEmbedding } from '../services/api';
 import { proxyImage } from '../services/image';
+import { serializeProductAttributes } from '../utils/productAttributes';
 
 export const useProductStore = defineStore('product', {
     state: () => ({
@@ -106,6 +107,9 @@ export const useProductStore = defineStore('product', {
                     field_media_image: productData.media_id || "",
                     field_tags: []
                 };
+                if (Array.isArray(productData.attributes)) {
+                    payload.field_attributs = serializeProductAttributes(productData.attributes);
+                }
                 // Boutique product only: stock field exists on the type.
                 // NOTE: Keep the node's field_quantite_disponible at 0 on create.
                 // The stock-movement hook (mz_eroso_v2_node_insert) will increment it
@@ -296,6 +300,10 @@ export const useProductStore = defineStore('product', {
                     field_description: productData.description || productData.field_description || "",
                     field_tags: []
                 };
+
+                if (Array.isArray(productData.attributes)) {
+                    payload.field_attributs = serializeProductAttributes(productData.attributes);
+                }
 
                 if (productData.field_search_image !== undefined) {
                     payload.field_search_image = productData.field_search_image || '';

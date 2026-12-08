@@ -180,6 +180,9 @@
 
                 <div class="text-right ml-4">
                   <div class="text-lg font-bold text-blue-600">{{ formatPrice(order.field_total) }} Ar</div>
+                  <div v-if="getOrderAvance(order) > 0" class="text-[11px] font-semibold text-violet-700">
+                    Avance {{ formatPrice(getOrderAvance(order)) }} Ar · Reste {{ formatPrice(Math.max(0, Number(order.field_total || 0) - getOrderAvance(order))) }} Ar
+                  </div>
                   <div class="text-xs text-gray-500 mt-1">
                     {{ getCartsCount(order) }} article(s)
                   </div>
@@ -252,6 +255,9 @@
               </div>
               <template v-if="!editingTotal">
                 <p class="text-lg font-bold text-blue-600 mt-1">{{ formatPrice(selectedOrder.field_total) }} Ar</p>
+                <p v-if="getOrderAvance(selectedOrder) > 0" class="text-xs font-semibold text-violet-700 mt-1">
+                  Avance : {{ formatPrice(getOrderAvance(selectedOrder)) }} Ar · Reste à payer : {{ formatPrice(Math.max(0, Number(selectedOrder.field_total || 0) - getOrderAvance(selectedOrder))) }} Ar
+                </p>
               </template>
               <div v-else class="mt-1 space-y-2">
                 <div class="flex items-center gap-2">
@@ -480,6 +486,7 @@ import {
   getOrderLocalStatusLabel,
   getOrderLocalStatusClass,
   getOrderLocalStatusBg,
+  getOrderAvance,
 } from './orderLocalShared';
 import BottomNav from '../components/BottomNav.vue';
 

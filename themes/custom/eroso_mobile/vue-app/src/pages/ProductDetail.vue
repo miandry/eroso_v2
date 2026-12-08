@@ -110,6 +110,10 @@
                     <input v-model="form.taobao_url" type="url" inputmode="url" class="w-full px-4 py-3 bg-gray-50 border-none rounded-xl focus:ring-2 focus:ring-blue-500 text-sm" placeholder="https://…">
                 </div>
 
+                <div class="pt-2 border-t border-gray-100">
+                    <ProductAttributesEditor v-model="form.attributes" />
+                </div>
+
                 <div v-if="supportsSearchImage" class="space-y-3 pt-2 border-t border-gray-100">
                     <div class="flex items-center justify-between gap-2">
                         <label class="block text-xs font-bold text-gray-400 uppercase">Texte recherche image (IA)</label>
@@ -157,6 +161,19 @@
                         <i class="ri-edit-line text-gray-300 opacity-0 group-hover:opacity-100 transition-opacity"></i>
                     </div>
                     <div class="text-sm text-gray-600 leading-relaxed italic" v-html="product.field_description || 'Aucune description disponible.'"></div>
+                </div>
+
+                <div v-if="productAttributes.length" class="space-y-3">
+                    <div class="flex items-center justify-between group cursor-pointer" @click="toggleEdit">
+                        <h3 class="text-xs font-bold text-gray-400 uppercase">Attributs</h3>
+                        <i class="ri-edit-line text-gray-300 opacity-0 group-hover:opacity-100 transition-opacity"></i>
+                    </div>
+                    <div v-for="attr in productAttributes" :key="attr.name">
+                        <p class="text-[11px] font-bold text-gray-500 mb-1.5">{{ attr.name }}</p>
+                        <div class="flex flex-wrap gap-1.5">
+                            <span v-for="val in attr.values" :key="val" class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-medium">{{ val }}<span v-if="attr.details?.[val]" class="text-blue-500 font-normal"> · {{ formatValueDetail(attr.details[val]) }}</span></span>
+                        </div>
+                    </div>
                 </div>
 
                 <div v-if="isProductCommande && taobaoDisplayUrl" class="pt-2">
@@ -355,6 +372,8 @@ import { proxyImage, resolveImageUrl } from '../services/image';
 import { generateProductSearchImage, getApiErrorMessage } from '../services/api';
 import { getLinkFieldUri } from '../utils/drupalLink';
 import { storeToRefs } from 'pinia';
+import ProductAttributesEditor from '../components/ProductAttributesEditor.vue';
+import { parseProductAttributes, formatValueDetail } from '../utils/productAttributes';
 
 const route = useRoute();
 const router = useRouter();
@@ -366,6 +385,7 @@ const isBoutiqueProduct = computed(() => productBundle.value === 'product');
 const isProductCommande = computed(() => productBundle.value === 'product_commande');
 const supportsSearchImage = computed(() => isBoutiqueProduct.value || isProductCommande.value);
 const taobaoDisplayUrl = computed(() => getLinkFieldUri(product.value?.field_taobao_url));
+const productAttributes = computed(() => parseProductAttributes(product.value?.field_attributs));
 
 const product = ref(null);
 const movements = ref([]);
@@ -399,6 +419,7 @@ const form = ref({
     field_search_image: '',
     media_id: '',
     taobao_url: '',
+    attributes: [],
 });
 
 const isNewCategory = computed(() => {
@@ -592,8 +613,9 @@ const loadProduct = async () => {
     const id = route.params.id;
     const bundle = productBundle.value;
     let p = bundle === 'product' ? productStore.getProductById(id) : null;
-    if (!p) {
-        p = await productStore.fetchProductDetail(id, bundle);
+    // La liste en cache peut ne pas contenir field_attributs : recharger le détail.
+    if (!p || p.field_attributs === undefined) {
+        p = (await productStore.fetchProductDetail(id, bundle)) || p;
     }
     product.value = p;
     
@@ -607,6 +629,7 @@ const loadProduct = async () => {
             localImage: null,
             media_id: '',
             taobao_url: getLinkFieldUri(p.field_taobao_url),
+            attributes: parseProductAttributes(p.field_attributs),
         };
         pendingImageFile.value = null;
         searchImageError.value = '';

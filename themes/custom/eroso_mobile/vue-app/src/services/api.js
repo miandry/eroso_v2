@@ -283,6 +283,21 @@ export function getFinanceOrders(params = {}) {
   return api.get('api_solutions/api/v2/mz_eroso/finance/orders', { params });
 }
 
+/** Journal de caisse (avances). params: { date_from, date_to, space, q, page, limit } */
+export function getCaisseEntries(params = {}) {
+  return api.get('api_solutions/api/v2/mz_eroso/caisse/list', { params });
+}
+
+/** Résumé d'une commande pour la caisse. space: boutique | commande */
+export function getCaisseOrder(space, nid) {
+  return api.get('api_solutions/api/v2/mz_eroso/caisse/order', { params: { space, nid } });
+}
+
+/** Fixe l'avance totale d'une commande ; la différence est enregistrée en caisse. */
+export function setOrderAvance({ space, nid, avance, note = '' }) {
+  return api.post('api_solutions/api/v2/mz_eroso/caisse/avance', { space, nid, avance, note });
+}
+
 /** Mise à jour groupée notes / date de paiement. payload: { items, notes, notes_mode, date_paiement, clear_date_paiement } */
 export function bulkUpdateFinanceOrders(payload) {
   return api.post('api_solutions/api/v2/mz_eroso/finance/orders/bulk_update', payload);
@@ -543,4 +558,50 @@ export function getApiErrorMessage(error, fallback = 'Une erreur est survenue.')
     return String(error.message);
   }
   return fallback;
+}
+/* ---------- Page publique « Trouver mon produit » (/trouver) ---------- */
+const PUBLIC_FIND = 'api_solutions/api/v2/mz_eroso/public_find';
+
+/** Recherche IA (photo et/ou texte). Renvoie 5 produits max avec prix. */
+export function publicFindSearch({ file = null, text = '', quantity = 1, mode = 'avion', signal } = {}) {
+  const formData = new FormData();
+  if (file) formData.append('image', file);
+  formData.append('text', text || '');
+  formData.append('quantity', String(quantity));
+  formData.append('mode', mode);
+  return api.post(`${PUBLIC_FIND}/search`, formData, { signal });
+}
+
+/** Prix d'un produit pour une quantité / un mode (avion | bateau). */
+export function publicFindPrice(nid, quantity = 1, mode = 'avion') {
+  return api.get(`${PUBLIC_FIND}/price`, { params: { nid, quantity, mode } });
+}
+
+/** Bouton Acheter. payload: { nid, quantity, mode, nom, telephone, adresse, notes, website } */
+export function publicFindOrder(payload) {
+  return api.post(`${PUBLIC_FIND}/order`, payload);
+}
+
+/** Réglages prix public (admin). */
+export function getPublicPricingSettings() {
+  return api.get(`${PUBLIC_FIND}/settings`);
+}
+
+export function savePublicPricingSettings(payload) {
+  return api.post(`${PUBLIC_FIND}/settings`, payload);
+}
+
+/** L'IA estime poids / volume par catégorie. tids: number[] (max 10). */
+export function estimateCategoryTransport(tids) {
+  return api.post(`${PUBLIC_FIND}/estimate`, { tids });
+}
+
+/** Demandes web à traiter. */
+export function getDemandesWeb() {
+  return api.get(`${PUBLIC_FIND}/demandes`);
+}
+
+/** action: confirm | cancel */
+export function demandeWebAction(space, nid, action) {
+  return api.post(`${PUBLIC_FIND}/demandes/action`, { space, nid, action });
 }

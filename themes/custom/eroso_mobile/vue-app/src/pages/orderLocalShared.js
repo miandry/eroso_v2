@@ -5,6 +5,7 @@ import { extractProductImageUrl } from './eroso_commande/orderCommandeShared';
 
 export const ORDER_LOCAL_STATUS_LABELS = {
   sortie: 'Sortie',
+  avance_payer: 'Avance payée',
   envoi_livreur: 'Envoi Livreur',
   livre_np: 'Livré NP',
   livre_p: 'Livré P',
@@ -17,6 +18,7 @@ export const ORDER_LOCAL_STATUS_LABELS = {
 
 export const ORDER_LOCAL_STATUS_CLASS = {
   sortie: 'bg-blue-100 text-blue-700',
+  avance_payer: 'bg-violet-100 text-violet-700',
   envoi_livreur: 'bg-sky-100 text-sky-700',
   livre_np: 'bg-amber-100 text-amber-800',
   livre_p: 'bg-green-100 text-green-700',
@@ -29,6 +31,7 @@ export const ORDER_LOCAL_STATUS_CLASS = {
 
 export const ORDER_LOCAL_STATUS_BG = {
   sortie: 'bg-blue-50/60 hover:bg-blue-100/70',
+  avance_payer: 'bg-violet-50/60 hover:bg-violet-100/70',
   envoi_livreur: 'bg-sky-50/60 hover:bg-sky-100/70',
   livre_np: 'bg-amber-50/60 hover:bg-amber-100/70',
   livre_p: 'bg-green-50/60 hover:bg-green-100/70',
@@ -41,17 +44,19 @@ export const ORDER_LOCAL_STATUS_BG = {
 
 export const ORDER_LOCAL_STATUS_OPTIONS = [
   { value: 'sortie', label: 'Sortie' },
+  { value: 'avance_payer', label: 'Avance payée' },
   { value: 'envoi_livreur', label: 'Envoi Livreur' },
   { value: 'livre_np', label: 'Livré NP' },
   { value: 'livre_p', label: 'Livré P' },
   { value: 'annuler', label: 'Annulé' },
 ];
 
-export const ORDER_LOCAL_EDITOR_STATUSES = ['sortie', 'envoi_livreur', 'annuler'];
+export const ORDER_LOCAL_EDITOR_STATUSES = ['sortie', 'avance_payer', 'envoi_livreur', 'annuler'];
 
 export const ORDER_LOCAL_FILTER_TABS = [
   { label: 'Tous', value: 'all' },
   { label: 'Sortie', value: 'sortie' },
+  { label: 'Avance payée', value: 'avance_payer' },
   { label: 'Envoi Livreur', value: 'envoi_livreur' },
   { label: 'Livré NP', value: 'livre_np' },
   { label: 'Livré P', value: 'livre_p' },
@@ -75,6 +80,15 @@ export function getOrderLocalStatusBg(status) {
 export function getOrderLocalStatus(val) {
   if (Array.isArray(val)) return val[0] || '';
   return val || '';
+}
+
+/** Montant avance (field_avance) d'une commande boutique, 0 si vide. */
+export function getOrderAvance(order) {
+  let v = order?.field_avance;
+  if (Array.isArray(v)) v = v[0]?.value ?? v[0];
+  else if (v && typeof v === 'object') v = v.value;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 export function rawOrderNotes(order) {

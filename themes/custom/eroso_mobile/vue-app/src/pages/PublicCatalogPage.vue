@@ -126,6 +126,18 @@
         <p v-if="searchType === 'sku'" class="text-[10px] text-[#8e44ad]/80 mt-1 pl-3">Mode référence SKU</p>
       </div>
 
+      <!-- Lien page « Trouver mon produit » (IA + prix total) -->
+      <div class="px-3 pb-2.5">
+        <router-link
+          to="/trouver"
+          class="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#9b59b6] to-[#4b2c82] text-white px-3 py-2 text-sm font-semibold shadow-sm"
+        >
+          <i class="ri-sparkling-2-line"></i>
+          Vous cherchez un produit ? Photo ou description → prix total livré
+          <i class="ri-arrow-right-line ml-auto"></i>
+        </router-link>
+      </div>
+
       <!-- Recherche par image -->
       <div
         v-if="imagePreview || imageSearchActive || imageSearchError || imageSearching"

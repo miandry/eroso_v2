@@ -558,3 +558,84 @@ mz_eroso_v2.api.livraison.set_etiquette:
   requirements:
     _access: 'TRUE'
   methods: [POST]
+
+# Page publique « Trouver mon produit » (recherche IA + prix + demande web).
+mz_eroso_v2.api.public_find.search:
+  path: '/api_solutions/api/v2/mz_eroso/public_find/search'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\PublicFindController::search'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.public_find.price:
+  path: '/api_solutions/api/v2/mz_eroso/public_find/price'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\PublicFindController::priceEndpoint'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.public_find.order:
+  path: '/api_solutions/api/v2/mz_eroso/public_find/order'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\PublicFindController::order'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.public_find.settings:
+  path: '/api_solutions/api/v2/mz_eroso/public_find/settings'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\PublicFindController::settingsEndpoint'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET, POST]
+
+mz_eroso_v2.api.public_find.estimate:
+  path: '/api_solutions/api/v2/mz_eroso/public_find/estimate'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\PublicFindController::estimate'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.public_find.demandes:
+  path: '/api_solutions/api/v2/mz_eroso/public_find/demandes'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\PublicFindController::demandes'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.public_find.demande_action:
+  path: '/api_solutions/api/v2/mz_eroso/public_find/demandes/action'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\PublicFindController::demandeAction'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.caisse.list:
+  path: '/api_solutions/api/v2/mz_eroso/caisse/list'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\CaisseController::list'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.caisse.order:
+  path: '/api_solutions/api/v2/mz_eroso/caisse/order'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\CaisseController::order'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.caisse.avance:
+  path: '/api_solutions/api/v2/mz_eroso/caisse/avance'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\CaisseController::setAvance'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]

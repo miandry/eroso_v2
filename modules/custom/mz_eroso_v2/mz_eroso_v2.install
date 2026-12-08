@@ -686,3 +686,303 @@ function mz_eroso_v2_update_10018() {
   drupal_flush_all_caches();
   return t('Champs étiquette ajoutés : @f', ['@f' => $created ? implode(', ', $created) : 'déjà présents']);
 }
+
+/**
+ * Statut « Demande web » (page publique /trouver) sur boutique et sur commande.
+ */
+function mz_eroso_v2_update_10019() {
+  $done = [];
+  foreach (['field_status_local', 'field_status_commande'] as $field_name) {
+    $storage = FieldStorageConfig::loadByName('node', $field_name);
+    if (!$storage) {
+      continue;
+    }
+    $settings = $storage->getSettings();
+    $allowed = $settings['allowed_values'] ?? [];
+    if (!is_array($allowed) || isset($allowed['demande_web'])) {
+      continue;
+    }
+    $allowed = ['demande_web' => 'Demande web'] + $allowed;
+    $settings['allowed_values'] = $allowed;
+    $storage->set('settings', $settings);
+    $storage->save();
+    $done[] = $field_name;
+  }
+  drupal_flush_all_caches();
+  return t('Statut « Demande web » ajouté sur : @f', ['@f' => $done ? implode(', ', $done) : 'déjà présent']);
+}
+
+/**
+ * Attributs produit (couleurs, modèles, pointures, tailles…) : field_attributs
+ * (texte long, JSON [{name, values[]}]) sur product et product_commande.
+ */
+function mz_eroso_v2_update_10020() {
+  $field_storage = FieldStorageConfig::loadByName('node', 'field_attributs');
+  if (!$field_storage) {
+    $field_storage = FieldStorageConfig::create([
+      'field_name' => 'field_attributs',
+      'entity_type' => 'node',
+      'type' => 'string_long',
+      'cardinality' => 1,
+    ]);
+    $field_storage->save();
+  }
+
+  $created = [];
+  foreach (['product', 'product_commande'] as $bundle) {
+    if (!\Drupal::entityTypeManager()->getStorage('node_type')->load($bundle)) {
+      continue;
+    }
+    if (!FieldConfig::loadByName('node', $bundle, 'field_attributs')) {
+      FieldConfig::create([
+        'field_storage' => $field_storage,
+        'bundle' => $bundle,
+        'label' => 'Attributs',
+        'description' => 'JSON : [{"name":"Couleur","values":["Rouge","Noir"]}]',
+        'required' => FALSE,
+      ])->save();
+      $created[] = $bundle;
+    }
+    $form_display = \Drupal::entityTypeManager()
+      ->getStorage('entity_form_display')
+      ->load('node.' . $bundle . '.default');
+    if ($form_display && !$form_display->getComponent('field_attributs')) {
+      $form_display->setComponent('field_attributs', [
+        'type' => 'string_textarea',
+        'weight' => 30,
+        'settings' => ['rows' => 4, 'placeholder' => ''],
+      ])->save();
+    }
+  }
+
+  drupal_flush_all_caches();
+  return t('field_attributs ajouté sur : @b', ['@b' => $created ? implode(', ', $created) : 'déjà présent']);
+}
+
+/**
+ * field_attributs sur les lignes panier « cart » (caisse locale) : valeurs
+ * choisies (ex. {"Couleur":"Rouge","Taille":"M"}).
+ */
+function mz_eroso_v2_update_10021() {
+  $field_storage = FieldStorageConfig::loadByName('node', 'field_attributs');
+  if (!$field_storage) {
+    $field_storage = FieldStorageConfig::create([
+      'field_name' => 'field_attributs',
+      'entity_type' => 'node',
+      'type' => 'string_long',
+      'cardinality' => 1,
+    ]);
+    $field_storage->save();
+  }
+  if (!\Drupal::entityTypeManager()->getStorage('node_type')->load('cart')) {
+    return t('Type cart introuvable.');
+  }
+  if (FieldConfig::loadByName('node', 'cart', 'field_attributs')) {
+    return t('field_attributs déjà présent sur cart.');
+  }
+  FieldConfig::create([
+    'field_storage' => $field_storage,
+    'bundle' => 'cart',
+    'label' => 'Attributs choisis',
+    'required' => FALSE,
+  ])->save();
+  drupal_flush_all_caches();
+  return t('field_attributs ajouté sur cart.');
+}
+
+/**
+ * field_attributs sur les lignes « cart_commande » (caisse sur commande).
+ */
+function mz_eroso_v2_update_10022() {
+  $field_storage = FieldStorageConfig::loadByName('node', 'field_attributs');
+  if (!$field_storage) {
+    $field_storage = FieldStorageConfig::create([
+      'field_name' => 'field_attributs',
+      'entity_type' => 'node',
+      'type' => 'string_long',
+      'cardinality' => 1,
+    ]);
+    $field_storage->save();
+  }
+  if (!\Drupal::entityTypeManager()->getStorage('node_type')->load('cart_commande')) {
+    return t('Type cart_commande introuvable.');
+  }
+  if (FieldConfig::loadByName('node', 'cart_commande', 'field_attributs')) {
+    return t('field_attributs déjà présent sur cart_commande.');
+  }
+  FieldConfig::create([
+    'field_storage' => $field_storage,
+    'bundle' => 'cart_commande',
+    'label' => 'Attributs choisis',
+    'required' => FALSE,
+  ])->save();
+  drupal_flush_all_caches();
+  return t('field_attributs ajouté sur cart_commande.');
+}
+
+/**
+ * field_avance (montant avance, Ar) sur order_commande.
+ */
+function mz_eroso_v2_update_10023() {
+  $field_storage = FieldStorageConfig::loadByName('node', 'field_avance');
+  if (!$field_storage) {
+    $field_storage = FieldStorageConfig::create([
+      'field_name' => 'field_avance',
+      'entity_type' => 'node',
+      'type' => 'decimal',
+      'settings' => ['precision' => 14, 'scale' => 2],
+      'cardinality' => 1,
+    ]);
+    $field_storage->save();
+  }
+  if (!\Drupal::entityTypeManager()->getStorage('node_type')->load('order_commande')) {
+    return t('Type order_commande introuvable.');
+  }
+  if (FieldConfig::loadByName('node', 'order_commande', 'field_avance')) {
+    return t('field_avance déjà présent sur order_commande.');
+  }
+  FieldConfig::create([
+    'field_storage' => $field_storage,
+    'bundle' => 'order_commande',
+    'label' => 'Montant avance',
+    'required' => FALSE,
+    'settings' => ['min' => 0, 'suffix' => ' Ar'],
+  ])->save();
+  $form_display = \Drupal::entityTypeManager()->getStorage('entity_form_display')->load('node.order_commande.default');
+  if ($form_display && !$form_display->getComponent('field_avance')) {
+    $form_display->setComponent('field_avance', ['type' => 'number', 'weight' => 20])->save();
+  }
+  drupal_flush_all_caches();
+  return t('field_avance ajouté sur order_commande.');
+}
+
+/**
+ * Boutique : statut « Avance payée » (field_status_local) + field_avance sur order_local.
+ */
+function mz_eroso_v2_update_10024() {
+  $done = [];
+  $storage = FieldStorageConfig::loadByName('node', 'field_status_local');
+  if ($storage) {
+    $settings = $storage->getSettings();
+    $allowed = $settings['allowed_values'] ?? [];
+    if (is_array($allowed) && !isset($allowed['avance_payer'])) {
+      // Insère juste après « sortie ».
+      $new = [];
+      foreach ($allowed as $k => $v) {
+        $new[$k] = $v;
+        if ($k === 'sortie') {
+          $new['avance_payer'] = 'Avance payée';
+        }
+      }
+      if (!isset($new['avance_payer'])) {
+        $new['avance_payer'] = 'Avance payée';
+      }
+      $settings['allowed_values'] = $new;
+      $storage->set('settings', $settings);
+      $storage->save();
+      $done[] = 'statut avance_payer';
+    }
+  }
+
+  $field_storage = FieldStorageConfig::loadByName('node', 'field_avance');
+  if (!$field_storage) {
+    $field_storage = FieldStorageConfig::create([
+      'field_name' => 'field_avance',
+      'entity_type' => 'node',
+      'type' => 'decimal',
+      'settings' => ['precision' => 14, 'scale' => 2],
+      'cardinality' => 1,
+    ]);
+    $field_storage->save();
+  }
+  if (\Drupal::entityTypeManager()->getStorage('node_type')->load('order_local')
+    && !FieldConfig::loadByName('node', 'order_local', 'field_avance')) {
+    FieldConfig::create([
+      'field_storage' => $field_storage,
+      'bundle' => 'order_local',
+      'label' => 'Montant avance',
+      'required' => FALSE,
+      'settings' => ['min' => 0, 'suffix' => ' Ar'],
+    ])->save();
+    $done[] = 'field_avance sur order_local';
+  }
+
+  drupal_flush_all_caches();
+  return t('Boutique avance : @d', ['@d' => $done ? implode(', ', $done) : 'déjà présent']);
+}
+
+/**
+ * Type de contenu « caisse » : journal des avances (paiement ou modification)
+ * avec référence à la commande (order_local / order_commande).
+ */
+function mz_eroso_v2_update_10025() {
+  $type_storage = \Drupal::entityTypeManager()->getStorage('node_type');
+  if (!$type_storage->load('caisse')) {
+    $type_storage->create([
+      'type' => 'caisse',
+      'name' => 'Caisse',
+      'description' => 'Mouvement de caisse : avance payée ou modifiée sur une commande.',
+      'new_revision' => TRUE,
+    ])->save();
+  }
+
+  $fields = [
+    'field_caisse_commande' => ['type' => 'entity_reference', 'label' => 'Commande', 'settings' => ['target_type' => 'node'], 'cardinality' => 1, 'widget' => 'entity_reference_autocomplete', 'formatter' => 'entity_reference_label'],
+    'field_caisse_type' => ['type' => 'list_string', 'label' => 'Type', 'settings' => ['allowed_values' => ['avance' => 'Avance', 'modification' => 'Modification avance']], 'cardinality' => 1, 'widget' => 'options_select', 'formatter' => 'list_default'],
+    'field_caisse_montant' => ['type' => 'decimal', 'label' => 'Montant (Ar)', 'settings' => ['precision' => 14, 'scale' => 2], 'cardinality' => 1, 'widget' => 'number', 'formatter' => 'number_decimal'],
+    'field_caisse_avance_total' => ['type' => 'decimal', 'label' => 'Avance totale après opération (Ar)', 'settings' => ['precision' => 14, 'scale' => 2], 'cardinality' => 1, 'widget' => 'number', 'formatter' => 'number_decimal'],
+    'field_info' => ['type' => 'string_long', 'label' => 'Notes', 'settings' => [], 'cardinality' => 1, 'widget' => 'string_textarea', 'formatter' => 'basic_string'],
+  ];
+
+  $repo = \Drupal::service('entity_display.repository');
+  $form_display = $repo->getFormDisplay('node', 'caisse', 'default');
+  $view_display = $repo->getViewDisplay('node', 'caisse', 'default');
+  $weight = 1;
+  $created = [];
+  foreach ($fields as $name => $info) {
+    $storage = FieldStorageConfig::loadByName('node', $name);
+    if (!$storage) {
+      $storage = FieldStorageConfig::create([
+        'field_name' => $name,
+        'entity_type' => 'node',
+        'type' => $info['type'],
+        'settings' => $info['settings'],
+        'cardinality' => $info['cardinality'],
+      ]);
+      $storage->save();
+    }
+    if (!FieldConfig::loadByName('node', 'caisse', $name)) {
+      $field_settings = [];
+      if ($name === 'field_caisse_commande') {
+        $field_settings = [
+          'handler' => 'default:node',
+          'handler_settings' => ['target_bundles' => ['order_local' => 'order_local', 'order_commande' => 'order_commande']],
+        ];
+      }
+      FieldConfig::create([
+        'field_storage' => $storage,
+        'bundle' => 'caisse',
+        'label' => $info['label'],
+        'required' => in_array($name, ['field_caisse_commande', 'field_caisse_montant'], TRUE),
+        'settings' => $field_settings,
+      ])->save();
+      $created[] = $name;
+    }
+    if ($storage->getType() === 'text_long') {
+      $info['widget'] = 'text_textarea';
+      $info['formatter'] = 'text_default';
+    }
+    elseif ($storage->getType() === 'string') {
+      $info['widget'] = 'string_textfield';
+      $info['formatter'] = 'string';
+    }
+    $form_display->setComponent($name, ['type' => $info['widget'], 'weight' => $weight]);
+    $view_display->setComponent($name, ['type' => $info['formatter'], 'label' => 'above', 'weight' => $weight]);
+    $weight++;
+  }
+  $form_display->save();
+  $view_display->save();
+
+  drupal_flush_all_caches();
+  return t('Type caisse prêt. Champs ajoutés : @f', ['@f' => $created ? implode(', ', $created) : 'déjà présents']);
+}

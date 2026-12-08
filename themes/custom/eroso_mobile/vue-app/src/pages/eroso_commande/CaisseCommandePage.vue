@@ -207,7 +207,8 @@
                 </button>
                 <div class="flex-1 min-w-0">
                   <h4 class="text-sm font-semibold text-gray-900 truncate">{{ item.product.title }}</h4>
-                  <p class="text-xs text-gray-600">{{ formatPrice(item.product.field_prix_vente || item.product.field_price) }} Ar chacun</p>
+                  <p v-if="selectionLabel(item.attributes)" class="text-[11px] font-semibold text-violet-700 truncate">{{ selectionLabel(item.attributes) }}</p>
+                  <p class="text-xs text-gray-600">{{ formatPrice(itemPrice(item)) }} Ar chacun</p>
                 </div>
                 <div class="flex items-center space-x-2 flex-shrink-0">
                   <button type="button" class="w-8 h-8 flex items-center justify-center bg-gray-100 rounded-lg hover:bg-gray-200" @click="decreaseQuantity(index)">
@@ -228,7 +229,7 @@
                   </button>
                 </div>
                 <div class="text-right flex-shrink-0">
-                  <div class="text-sm font-bold text-indigo-600">{{ formatPrice((item.product.field_prix_vente || item.product.field_price) * item.quantity) }} Ar</div>
+                  <div class="text-sm font-bold text-indigo-600">{{ formatPrice(itemPrice(item) * item.quantity) }} Ar</div>
                 </div>
               </div>
             </div>
@@ -293,6 +294,19 @@
               </div>
             </div>
             <div class="mb-3">
+              <label class="block text-xs font-semibold text-gray-700 mb-2">Montant avance (Ar)</label>
+              <input
+                v-model.number="orderAvance"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+                placeholder="0"
+                class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+              <p v-if="avanceError" class="text-[11px] text-red-600 mt-1">{{ avanceError }}</p>
+            </div>
+            <div class="mb-3">
               <label class="block text-xs font-semibold text-gray-700 mb-2">Notes</label>
               <textarea
                 v-model="orderNotes"
@@ -310,6 +324,16 @@
               <span>Total</span>
               <span class="text-indigo-600">{{ formatPrice(subtotal) }} Ar</span>
             </div>
+            <template v-if="avanceAmount > 0">
+              <div class="flex justify-between text-sm">
+                <span class="text-gray-600">Avance</span>
+                <span class="font-semibold text-green-700">- {{ formatPrice(avanceAmount) }} Ar</span>
+              </div>
+              <div class="flex justify-between text-sm font-bold">
+                <span>Reste à payer</span>
+                <span class="text-orange-600">{{ formatPrice(resteAPayer) }} Ar</span>
+              </div>
+            </template>
             <button
               type="button"
               @click="finalizeOrder"
@@ -365,7 +389,8 @@
               >
               <div class="flex-1 min-w-0">
                 <h4 class="text-sm font-semibold text-gray-900 truncate">{{ item.product.title }}</h4>
-                <p class="text-xs text-gray-600">{{ formatPrice(item.product.field_prix_vente || item.product.field_price) }} Ar</p>
+                <p v-if="selectionLabel(item.attributes)" class="text-[11px] font-semibold text-violet-700 truncate">{{ selectionLabel(item.attributes) }}</p>
+                <p class="text-xs text-gray-600">{{ formatPrice(itemPrice(item)) }} Ar</p>
               </div>
               <div class="flex items-center space-x-2">
                 <button type="button" class="w-7 h-7 flex items-center justify-center bg-gray-200 rounded-full hover:bg-gray-300" @click="decreaseQuantity(index)">
@@ -451,6 +476,19 @@
             </div>
           </div>
           <div class="mb-4">
+            <label class="block text-xs font-semibold text-gray-700 mb-2">Montant avance (Ar)</label>
+            <input
+              v-model.number="orderAvance"
+              type="number"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              placeholder="0"
+              class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+            <p v-if="avanceError" class="text-[11px] text-red-600 mt-1">{{ avanceError }}</p>
+          </div>
+          <div class="mb-4">
             <label class="block text-xs font-semibold text-gray-700 mb-2">Notes</label>
             <textarea
               v-model="orderNotes"
@@ -469,6 +507,16 @@
               <span>Total</span>
               <span class="text-indigo-600">{{ formatPrice(subtotal) }} Ar</span>
             </div>
+            <template v-if="avanceAmount > 0">
+              <div class="flex justify-between text-sm">
+                <span class="text-gray-600">Avance</span>
+                <span class="font-semibold text-green-700">- {{ formatPrice(avanceAmount) }} Ar</span>
+              </div>
+              <div class="flex justify-between text-sm font-bold">
+                <span>Reste à payer</span>
+                <span class="text-orange-600">{{ formatPrice(resteAPayer) }} Ar</span>
+              </div>
+            </template>
           </div>
 
           <button
@@ -591,6 +639,55 @@
       </div>
     </div>
 
+    <!-- Attribute picker (couleur, taille, pointure…) -->
+    <div v-if="picker.open" class="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-[60] p-0 sm:p-4" @click.self="closePicker">
+      <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-md max-h-[85vh] overflow-y-auto">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+          <div class="min-w-0">
+            <h3 class="text-base font-bold text-gray-900 truncate">{{ picker.product?.title }}</h3>
+            <p class="text-xs text-gray-500">Choisir les options</p>
+          </div>
+          <button type="button" class="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100" @click="closePicker">
+            <i class="ri-close-line text-xl"></i>
+          </button>
+        </div>
+        <div class="p-5 space-y-5">
+          <div v-for="attr in picker.attributes" :key="attr.name">
+            <p class="text-xs font-bold text-gray-500 uppercase mb-2">{{ attr.name }}</p>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="val in attr.values"
+                :key="val"
+                type="button"
+                :class="[
+                  'px-3 py-2 rounded-xl text-sm font-semibold border transition-colors text-left',
+                  picker.selection[attr.name] === val
+                    ? 'bg-indigo-600 border-indigo-600 text-white'
+                    : 'bg-white border-gray-200 text-gray-800 hover:border-indigo-400'
+                ]"
+                @click="picker.selection[attr.name] = val"
+              >
+                <span>{{ val }}</span>
+                <span v-if="attr.details?.[val]?.price !== undefined" class="block text-[10px] font-medium opacity-80">{{ formatPrice(attr.details[val].price) }} Ar</span>
+              </button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+            <span class="text-sm text-gray-600">Prix</span>
+            <span class="text-lg font-black text-indigo-600">{{ formatPrice(pickerPrice) }} Ar</span>
+          </div>
+          <button
+            type="button"
+            :disabled="!pickerComplete"
+            class="w-full py-3 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
+            @click="confirmPicker"
+          >
+            {{ pickerComplete ? 'Ajouter au panier' : 'Choisir toutes les options' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <div v-if="showSuccessModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
       <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6 text-center">
         <div class="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -615,7 +712,8 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUIStore } from '../../stores/useUIStore';
 import { proxyImage } from '../../services/image';
-import { getLists, saveOrderCommande, saveItem, searchProductsByImage, getApiErrorMessage } from '../../services/api';
+import { getLists, getDetail, saveOrderCommande, saveItem, searchProductsByImage, getApiErrorMessage } from '../../services/api';
+import { parseProductAttributes } from '../../utils/productAttributes';
 
 const BUNDLE = 'product_commande';
 const CLIENT_BUNDLE = 'client';
@@ -660,6 +758,7 @@ const orderClient = ref('');
 const orderClientPhone = ref('');
 const orderNotes = ref('');
 const orderStatusCommande = ref('draft');
+const orderAvance = ref('');
 const clientSuggestions = ref([]);
 const showClientSuggestions = ref(false);
 const clientSearchLoading = ref(false);
@@ -1067,11 +1166,41 @@ function clearImageSearch() {
   }
 }
 
+const basePrice = (product) => parseFloat(product?.field_prix_vente || product?.field_price || 0) || 0;
+
+/** Prix d'une ligne : prix propre à la valeur choisie (le 1er renseigné), sinon prix produit. */
+const priceForSelection = (product, selection) => {
+  for (const attr of parseProductAttributes(product?.field_attributs)) {
+    const val = selection?.[attr.name];
+    const p = val !== undefined ? attr.details?.[val]?.price : undefined;
+    if (p !== undefined && p !== null) return Number(p);
+  }
+  return basePrice(product);
+};
+
+const itemPrice = (item) => (item.unitPrice !== undefined ? item.unitPrice : basePrice(item.product));
+const selectionKey = (selection) => JSON.stringify(Object.entries(selection || {}).sort());
+const selectionLabel = (selection) => Object.entries(selection || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
+
 const subtotal = computed(() => {
-  return orderItems.value.reduce((total, item) => {
-    const price = parseFloat(item.product.field_prix_vente || item.product.field_price || 0);
-    return total + price * item.quantity;
-  }, 0);
+  return orderItems.value.reduce((total, item) => total + itemPrice(item) * item.quantity, 0);
+});
+
+const avanceAmount = computed(() => {
+  const n = Number(orderAvance.value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+});
+const resteAPayer = computed(() => Math.max(0, subtotal.value - avanceAmount.value));
+const avanceError = computed(() => {
+  if (orderAvance.value !== '' && orderAvance.value !== null && Number(orderAvance.value) < 0) return "L'avance ne peut pas être négative.";
+  if (avanceAmount.value > subtotal.value && orderItems.value.length) return "L'avance dépasse le total.";
+  return '';
+});
+
+// Une avance saisie => statut « Avance payer » ; avance vidée => retour à brouillon.
+watch(avanceAmount, (val, old) => {
+  if (val > 0 && orderStatusCommande.value === 'draft') orderStatusCommande.value = 'avance_payer';
+  if (val === 0 && old > 0 && orderStatusCommande.value === 'avance_payer') orderStatusCommande.value = 'draft';
 });
 
 const getProductImage = (p) => {
@@ -1096,8 +1225,48 @@ const toggleOrderPanel = () => {
   isOrderPanelOpen.value = !isOrderPanelOpen.value;
 };
 
-const addToOrder = (product) => {
-  const existingItem = orderItems.value.find((item) => productNid(item.product) === productNid(product));
+const picker = ref({ open: false, product: null, attributes: [], selection: {} });
+const pickerComplete = computed(() => picker.value.attributes.every((a) => picker.value.selection[a.name] !== undefined));
+const pickerPrice = computed(() => priceForSelection(picker.value.product, picker.value.selection));
+
+const closePicker = () => {
+  picker.value = { open: false, product: null, attributes: [], selection: {} };
+};
+
+const confirmPicker = () => {
+  if (!pickerComplete.value) return;
+  const { product, selection } = picker.value;
+  addLine(product, { ...selection });
+  closePicker();
+};
+
+const addToOrder = async (product) => {
+  // La liste peut ne pas contenir field_attributs : recharger le détail.
+  if (product.field_attributs === undefined) {
+    try {
+      const res = await getDetail('node', 'product_commande', productNid(product));
+      product.field_attributs = res?.data?.field_attributs ?? '';
+    } catch (e) {
+      product.field_attributs = '';
+    }
+  }
+  const attributes = parseProductAttributes(product.field_attributs);
+  if (attributes.length) {
+    const selection = {};
+    attributes.forEach((a) => {
+      if (a.values.length === 1) selection[a.name] = a.values[0];
+    });
+    picker.value = { open: true, product, attributes, selection };
+    return;
+  }
+  addLine(product, {});
+};
+
+const addLine = (product, selection) => {
+  const key = selectionKey(selection);
+  const existingItem = orderItems.value.find(
+    (item) => productNid(item.product) === productNid(product) && selectionKey(item.attributes) === key
+  );
 
   if (existingItem) {
     existingItem.quantity++;
@@ -1105,11 +1274,14 @@ const addToOrder = (product) => {
     orderItems.value.push({
       product,
       quantity: 1,
+      attributes: selection,
+      unitPrice: priceForSelection(product, selection),
     });
   }
 
+  const label = selectionLabel(selection);
   toastType.value = 'success';
-  toastMessage.value = product.title;
+  toastMessage.value = label ? `${product.title} (${label})` : product.title;
   showToast.value = true;
   setTimeout(() => {
     showToast.value = false;
@@ -1144,6 +1316,10 @@ const clearOrder = () => {
 const finalizeOrder = async () => {
   if (orderItems.value.length === 0 || savingOrder.value) return;
   if (!orderClient.value.trim()) return;
+  if (avanceError.value) {
+    alert(avanceError.value);
+    return;
+  }
 
   savingOrder.value = true;
 
@@ -1152,12 +1328,14 @@ const finalizeOrder = async () => {
       items: orderItems.value.map((item) => ({
         product_nid: productNid(item.product),
         quantity: item.quantity,
-        prix_unitaire: parseFloat(item.product.field_prix_vente || item.product.field_price || 0),
+        prix_unitaire: itemPrice(item),
+        attributes: item.attributes || {},
       })),
       client: buildClientLabel(),
       notes: orderNotes.value.trim(),
       client_nid: selectedClientNid.value || null,
       field_status_commande: orderStatusCommande.value,
+      avance: avanceAmount.value,
     };
 
     const response = await saveOrderCommande(payload);
@@ -1170,8 +1348,9 @@ const finalizeOrder = async () => {
         items: orderItems.value.map((item) => ({
           product_id: item.product.nid,
           product_name: item.product.title,
+          attributes: item.attributes || {},
           quantity: item.quantity,
-          price: item.product.field_prix_vente || item.product.field_price,
+          price: itemPrice(item),
         })),
         total: response.data.total || subtotal.value,
         date: new Date().toISOString(),
@@ -1207,6 +1386,7 @@ const closeSuccessModal = () => {
   clientEditorOpen.value = true;
   showClientPickerModal.value = false;
   orderStatusCommande.value = 'draft';
+  orderAvance.value = '';
 };
 
 const performSearch = () => {

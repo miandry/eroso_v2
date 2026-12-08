@@ -115,6 +115,8 @@
               <textarea v-model="newProduct.description" rows="3" class="w-full px-4 py-3 border border-gray-300 rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-indigo-600" placeholder="Détails du produit…"></textarea>
             </div>
 
+            <ProductAttributesEditor v-model="newProduct.attributes" />
+
             <div v-if="newProduct.search_image || analyzingImage">
               <label class="block text-sm font-medium text-gray-700 mb-2">
                 Texte recherche image (IA)
@@ -238,6 +240,7 @@ import { storeToRefs } from 'pinia';
 import { proxyImage } from '../../services/image';
 import { analyzeProductImageForSearch, searchProductsByImage, getApiErrorMessage } from '../../services/api';
 import AiAnalysisModal from '../../components/AiAnalysisModal.vue';
+import ProductAttributesEditor from '../../components/ProductAttributesEditor.vue';
 
 const BUNDLE = 'product_commande';
 const DUPLICATE_SCORE_MIN = 48;
@@ -256,6 +259,7 @@ const newProduct = ref({
   taobao_url: '',
   description: '',
   search_image: '',
+  attributes: [],
   stock: 0,
   purchase_price: 0,
 });

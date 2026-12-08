@@ -87,6 +87,12 @@ class OrderLocalController extends ControllerBase {
     $items = $body['items'];
     $notes = $body['notes'] ?? '';
     $author_name = $body['author'] ?? $user->getAccountName();
+    // Caisse boutique : « Sortie » (défaut) ou « Avance payée » + montant.
+    $status_local = isset($body['field_status_local']) ? trim((string) $body['field_status_local']) : 'sortie';
+    if (!in_array($status_local, ['sortie', 'avance_payer'], TRUE)) {
+      $status_local = 'sortie';
+    }
+    $avance = isset($body['avance']) && is_numeric($body['avance']) ? (float) $body['avance'] : 0.0;
 
     // Validate stock availability for all items first
     $stock_errors = [];
@@ -116,12 +122,63 @@ class OrderLocalController extends ControllerBase {
         continue;
       }
 
+      $selection = $this->normalizeAttributeSelection($item['attributes'] ?? [], $product);
+      $missing = $this->missingAttributeNames($product, $selection);
+      if ($missing) {
+        $stock_errors[] = 'Choisir ' . implode(', ', $missing) . ' pour ' . $product->getTitle();
+        continue;
+      }
+
       $products_to_update[] = [
         'product' => $product,
         'quantity' => $quantity,
         'prix_unitaire' => $item['prix_unitaire'] ?? 0,
         'current_stock' => $current_stock,
+        'attributes' => $selection,
       ];
+    }
+
+    // Stock total par produit (plusieurs lignes possibles : couleurs différentes)
+    // et stock par valeur d'attribut quand il est renseigné.
+    $qty_by_product = [];
+    $qty_by_value = [];
+    foreach ($products_to_update as $entry) {
+      $nid = $entry['product']->id();
+      $qty_by_product[$nid] = ($qty_by_product[$nid] ?? 0) + $entry['quantity'];
+      foreach ($entry['attributes'] as $name => $value) {
+        $k = $nid . '|' . $name . '|' . $value;
+        $qty_by_value[$k] = ($qty_by_value[$k] ?? 0) + $entry['quantity'];
+      }
+    }
+    foreach ($products_to_update as $entry) {
+      $product = $entry['product'];
+      $nid = $product->id();
+      if ($qty_by_product[$nid] > $entry['current_stock']) {
+        $stock_errors[$nid] = 'Stock insuffisant pour ' . $product->getTitle() . ' (dispo: ' . $entry['current_stock'] . ', demandé: ' . $qty_by_product[$nid] . ')';
+      }
+      $attrs = $this->getProductAttributes($product);
+      foreach ($entry['attributes'] as $name => $value) {
+        $value_stock = $this->findAttributeValueStock($attrs, $name, $value);
+        $k = $nid . '|' . $name . '|' . $value;
+        if ($value_stock !== NULL && $qty_by_value[$k] > $value_stock) {
+          $stock_errors[$k] = 'Stock insuffisant pour ' . $product->getTitle() . ' — ' . $name . ' ' . $value . ' (dispo: ' . $value_stock . ', demandé: ' . $qty_by_value[$k] . ')';
+        }
+      }
+    }
+    $stock_errors = array_values($stock_errors);
+
+    $expected_total = 0.0;
+    foreach ($products_to_update as $entry) {
+      $expected_total += (float) $entry['prix_unitaire'] * $entry['quantity'];
+    }
+    if ($avance < 0) {
+      $stock_errors[] = "L'avance ne peut pas être négative";
+    }
+    elseif ($avance > $expected_total + 0.01) {
+      $stock_errors[] = "L'avance (" . $avance . ' Ar) dépasse le total (' . $expected_total . ' Ar)';
+    }
+    if ($status_local === 'avance_payer' && $avance <= 0) {
+      $stock_errors[] = "Saisir le montant de l'avance";
     }
 
     if (!empty($stock_errors)) {
@@ -144,12 +201,18 @@ class OrderLocalController extends ControllerBase {
         $line_total = $prix_unitaire * $quantity;
         $total += $line_total;
 
+        $selection = $entry['attributes'] ?? [];
+        $selection_label = $selection ? ' (' . implode(', ', array_values($selection)) . ')' : '';
+
         // Create cart node (line item)
         $cart = Node::create([
           'type' => 'cart',
-          'title' => $product->getTitle() . ' x' . $quantity,
+          'title' => $product->getTitle() . $selection_label . ' x' . $quantity,
           'uid' => $user->id(),
         ]);
+        if ($selection && $cart->hasField('field_attributs')) {
+          $cart->set('field_attributs', json_encode($selection, JSON_UNESCAPED_UNICODE));
+        }
 
         if ($cart->hasField('field_product_id')) {
           $cart->set('field_product_id', $product->id());
@@ -206,6 +269,10 @@ class OrderLocalController extends ControllerBase {
           'API caisse locale : mouvement stock sortie — « ' . $product->getTitle() . ' » (qté ' . $quantity . ')',
           (int) $user->id(),
         );
+
+        if ($selection) {
+          $this->adjustAttributeStock((int) $product->id(), $selection, -$quantity, (int) $user->id());
+        }
       }
 
       // Create order_local node
@@ -234,7 +301,10 @@ class OrderLocalController extends ControllerBase {
         $order->set('field_etat_commande', '');
       }
       if ($order->hasField('field_status_local')) {
-        $order->set('field_status_local', 'sortie');
+        $order->set('field_status_local', $status_local);
+      }
+      if ($avance > 0 && $order->hasField('field_avance')) {
+        $order->set('field_avance', $avance);
       }
 
       $this->saveNodeRevision(
@@ -242,6 +312,9 @@ class OrderLocalController extends ControllerBase {
         'API caisse locale : création commande order_local (total ' . $total . ' Ar)',
         (int) $user->id(),
       );
+      if ($avance > 0) {
+        CaisseController::recordEntry($order, $avance, 'avance', $avance, 'Avance à la vente (caisse boutique)', (int) $user->id());
+      }
 
       // Build response with updated stock info
       $updated_products = [];
@@ -311,8 +384,8 @@ class OrderLocalController extends ControllerBase {
     $new_status = $body['status'];
 
     // content_editor : sortie, envoi livreur, annuler.
-    $editor_statuses = ['sortie', 'envoi_livreur', 'annuler'];
-    $admin_statuses  = ['sortie', 'envoi_livreur', 'livre_np', 'livre_p', 'annuler'];
+    $editor_statuses = ['sortie', 'avance_payer', 'envoi_livreur', 'annuler'];
+    $admin_statuses  = ['sortie', 'avance_payer', 'envoi_livreur', 'livre_np', 'livre_p', 'annuler'];
 
     $allowed_statuses = $is_admin ? $admin_statuses : $editor_statuses;
     if (!in_array($new_status, $allowed_statuses, TRUE)) {
@@ -477,6 +550,14 @@ class OrderLocalController extends ControllerBase {
         'new_stock' => $new_stock,
       ];
 
+      // Restore per-value attribute stock (couleur, taille…) when set.
+      if ($cart->hasField('field_attributs') && !$cart->get('field_attributs')->isEmpty()) {
+        $cart_selection = json_decode((string) $cart->get('field_attributs')->value, TRUE);
+        if (is_array($cart_selection) && $cart_selection) {
+          $this->adjustAttributeStock((int) $product->id(), $cart_selection, $quantity, (int) $user->id());
+        }
+      }
+
       // Record stock movement (IN)
       $stock_node = Node::create([
         'type' => 'stock',
@@ -556,6 +637,100 @@ class OrderLocalController extends ControllerBase {
   }
 
   /**
+   * Reads a product's field_attributs JSON as a list of {name, values, details}.
+   */
+  private function getProductAttributes(Node $product): array {
+    if (!$product->hasField('field_attributs') || $product->get('field_attributs')->isEmpty()) {
+      return [];
+    }
+    $data = json_decode((string) $product->get('field_attributs')->value, TRUE);
+    return is_array($data) ? array_values(array_filter($data, 'is_array')) : [];
+  }
+
+  /**
+   * Keeps only attribute name => value pairs that exist on the product.
+   */
+  private function normalizeAttributeSelection($raw, Node $product): array {
+    if (!is_array($raw) || !$raw) {
+      return [];
+    }
+    $out = [];
+    foreach ($this->getProductAttributes($product) as $attr) {
+      $name = trim((string) ($attr['name'] ?? ''));
+      if ($name === '' || !isset($raw[$name])) {
+        continue;
+      }
+      $wanted = trim((string) $raw[$name]);
+      foreach ((array) ($attr['values'] ?? []) as $value) {
+        if ((string) $value === $wanted) {
+          $out[$name] = $wanted;
+          break;
+        }
+      }
+    }
+    return $out;
+  }
+
+  /**
+   * Attribute names of the product that were not chosen.
+   */
+  private function missingAttributeNames(Node $product, array $selection): array {
+    $missing = [];
+    foreach ($this->getProductAttributes($product) as $attr) {
+      $name = trim((string) ($attr['name'] ?? ''));
+      if ($name !== '' && !empty($attr['values']) && !isset($selection[$name])) {
+        $missing[] = $name;
+      }
+    }
+    return $missing;
+  }
+
+  /**
+   * Stock set on one attribute value, or NULL when not tracked.
+   */
+  private function findAttributeValueStock(array $attrs, string $name, string $value): ?int {
+    foreach ($attrs as $attr) {
+      if (trim((string) ($attr['name'] ?? '')) === $name && isset($attr['details'][$value]['stock']) && is_numeric($attr['details'][$value]['stock'])) {
+        return (int) $attr['details'][$value]['stock'];
+      }
+    }
+    return NULL;
+  }
+
+  /**
+   * Adds $delta to the stock of each chosen value that tracks a stock.
+   */
+  private function adjustAttributeStock(int $product_nid, array $selection, int $delta, int $uid): void {
+    $product = $this->entityTypeManager()->getStorage('node')->loadUnchanged($product_nid);
+    if (!$product instanceof Node || !$product->hasField('field_attributs')) {
+      return;
+    }
+    $attrs = $this->getProductAttributes($product);
+    $changed = [];
+    foreach ($attrs as &$attr) {
+      $name = trim((string) ($attr['name'] ?? ''));
+      if (!isset($selection[$name])) {
+        continue;
+      }
+      $value = (string) $selection[$name];
+      if (isset($attr['details'][$value]['stock']) && is_numeric($attr['details'][$value]['stock'])) {
+        $attr['details'][$value]['stock'] = max(0, (int) $attr['details'][$value]['stock'] + $delta);
+        $changed[] = $name . ' ' . $value . ' → ' . $attr['details'][$value]['stock'];
+      }
+    }
+    unset($attr);
+    if (!$changed) {
+      return;
+    }
+    $product->set('field_attributs', json_encode($attrs, JSON_UNESCAPED_UNICODE));
+    $this->saveNodeRevision(
+      $product,
+      'API caisse locale : stock attributs ' . implode(', ', $changed),
+      $uid,
+    );
+  }
+
+  /**
    * Save order_commande with cart_commande lines (product_commande).
    *
    * Pas de mouvement de stock ni de nœud stock : la vente sur commande ne décrémente pas
@@ -607,12 +782,33 @@ class OrderLocalController extends ControllerBase {
         continue;
       }
 
+      $selection = $this->normalizeAttributeSelection($item['attributes'] ?? [], $product);
+      $missing = $this->missingAttributeNames($product, $selection);
+      if ($missing) {
+        $validation_errors[] = 'Choisir ' . implode(', ', $missing) . ' pour ' . $product->getTitle();
+        continue;
+      }
+
       // Pas de stock / pas de field_quantite_disponible pour la vente sur commande.
       $products_to_update[] = [
         'product' => $product,
         'quantity' => $quantity,
         'prix_unitaire' => $item['prix_unitaire'] ?? 0,
+        'attributes' => $selection,
       ];
+    }
+
+    // Montant avance (optionnel) : 0 ≤ avance ≤ total de la commande.
+    $avance = isset($body['avance']) && is_numeric($body['avance']) ? (float) $body['avance'] : 0.0;
+    $expected_total = 0.0;
+    foreach ($products_to_update as $entry) {
+      $expected_total += (float) $entry['prix_unitaire'] * $entry['quantity'];
+    }
+    if ($avance < 0) {
+      $validation_errors[] = "L'avance ne peut pas être négative";
+    }
+    elseif ($avance > $expected_total + 0.01) {
+      $validation_errors[] = "L'avance (" . $avance . ' Ar) dépasse le total (' . $expected_total . ' Ar)';
     }
 
     if (!empty($validation_errors)) {
@@ -634,11 +830,17 @@ class OrderLocalController extends ControllerBase {
         $line_total = $prix_unitaire * $quantity;
         $total += $line_total;
 
+        $selection = $entry['attributes'] ?? [];
+        $selection_label = $selection ? ' (' . implode(', ', array_values($selection)) . ')' : '';
+
         $cart = Node::create([
           'type' => 'cart_commande',
-          'title' => $product->getTitle() . ' x' . $quantity,
+          'title' => $product->getTitle() . $selection_label . ' x' . $quantity,
           'uid' => $user->id(),
         ]);
+        if ($selection && $cart->hasField('field_attributs')) {
+          $cart->set('field_attributs', json_encode($selection, JSON_UNESCAPED_UNICODE));
+        }
 
         if ($cart->hasField('field_product_id')) {
           $cart->set('field_product_id', $product->id());
@@ -703,6 +905,9 @@ class OrderLocalController extends ControllerBase {
       if ($order->hasField('field_info')) {
         $order->set('field_info', $field_info_combined);
       }
+      if ($avance > 0 && $order->hasField('field_avance')) {
+        $order->set('field_avance', $avance);
+      }
       if ($order->hasField('field_status_commande')) {
         $order->set('field_status_commande', $status_commande);
       }
@@ -721,6 +926,9 @@ class OrderLocalController extends ControllerBase {
         'API caisse sur commande : création order_commande (statut « ' . $status_commande . ' », total ' . $total . ' Ar)',
         (int) $user->id(),
       );
+      if ($avance > 0) {
+        CaisseController::recordEntry($order, $avance, 'avance', $avance, 'Avance à la vente (caisse sur commande)', (int) $user->id());
+      }
 
       return new JsonResponse([
         'status' => TRUE,

@@ -107,6 +107,37 @@
             </div>
             <div class="text-right shrink-0">
               <p class="text-base font-black text-indigo-600">{{ formatPrice(order.total) }} Ar</p>
+              <div class="mt-2 text-[11px] space-y-0.5">
+                <template v-if="!editingAvance">
+                  <p v-if="order.avance > 0" class="text-green-700 font-semibold">Avance : {{ formatPrice(order.avance) }} Ar</p>
+                  <p v-if="order.avance > 0" class="text-orange-600 font-bold">Reste : {{ formatPrice(Math.max(0, Number(order.total || 0) - order.avance)) }} Ar</p>
+                  <button
+                    v-if="canEditNotes"
+                    type="button"
+                    class="text-indigo-600 font-semibold hover:text-indigo-800"
+                    @click="startEditAvance"
+                  >
+                    {{ order.avance > 0 ? "Modifier l'avance" : 'Ajouter une avance' }}
+                  </button>
+                </template>
+                <div v-else class="flex flex-col items-end gap-1">
+                  <input
+                    v-model.number="avanceDraft"
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputmode="numeric"
+                    class="w-28 px-2 py-1 border border-gray-200 rounded-lg text-xs text-right focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    placeholder="Avance (Ar)"
+                    :disabled="savingAvance"
+                  >
+                  <div class="flex gap-1">
+                    <button type="button" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white disabled:opacity-50" :disabled="savingAvance" @click="saveAvance">OK</button>
+                    <button type="button" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-gray-100 text-gray-800" :disabled="savingAvance" @click="editingAvance = false">Annuler</button>
+                  </div>
+                  <p v-if="avanceEditError" class="text-red-600 max-w-[9rem]">{{ avanceEditError }}</p>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -431,7 +462,7 @@
 <script setup>
 import { ref, reactive, watch, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getDetail, saveItem, transferOrderCommandeToBoutique, updateOrderCommandeCartPrice } from '../../services/api';
+import { getDetail, saveItem, setOrderAvance, transferOrderCommandeToBoutique, updateOrderCommandeCartPrice } from '../../services/api';
 import { proxyImage } from '../../services/image';
 import {
   normalizeOrderRow,
@@ -527,6 +558,58 @@ const canSeePurchasePrice = computed(() => isAdmin.value || isContentEditor.valu
 const editingNotes = ref(false);
 const notesDraft = ref('');
 const savingNotes = ref(false);
+const editingAvance = ref(false);
+const avanceDraft = ref('');
+const savingAvance = ref(false);
+const avanceEditError = ref('');
+
+function readAvance(raw) {
+  let v = raw?.field_avance;
+  if (Array.isArray(v)) v = v[0]?.value;
+  else if (v && typeof v === 'object') v = v.value;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function startEditAvance() {
+  avanceDraft.value = order.value?.avance > 0 ? order.value.avance : '';
+  avanceEditError.value = '';
+  editingAvance.value = true;
+}
+
+async function saveAvance() {
+  if (!order.value || nid.value == null || savingAvance.value) return;
+  const n = avanceDraft.value === '' || avanceDraft.value === null ? 0 : Number(avanceDraft.value);
+  if (!Number.isFinite(n) || n < 0) {
+    avanceEditError.value = 'Montant invalide.';
+    return;
+  }
+  if (n > Number(order.value.total || 0)) {
+    avanceEditError.value = "L'avance dépasse le total.";
+    return;
+  }
+  savingAvance.value = true;
+  avanceEditError.value = '';
+  try {
+    // Passe par la caisse : chaque changement crée une ligne « caisse ».
+    const res = await setOrderAvance({ space: 'commande', nid: nid.value, avance: n });
+    if (res.data?.status === true) {
+      order.value = {
+        ...order.value,
+        avance: n,
+        status: res.data.order?.status || order.value.status,
+      };
+      editingAvance.value = false;
+    } else {
+      avanceEditError.value = res.data?.message || "Échec de l'enregistrement.";
+    }
+  } catch (e) {
+    avanceEditError.value = e.response?.data?.message || e.message || 'Erreur réseau.';
+    if (e.response?.data?.message === 'Aucun changement.') editingAvance.value = false;
+  } finally {
+    savingAvance.value = false;
+  }
+}
 const notesError = ref('');
 
 const editingLine = ref(null);
@@ -1085,6 +1168,7 @@ async function loadOrder() {
       return;
     }
     order.value = normalizeOrderRow(raw);
+    if (order.value) order.value.avance = readAvance(raw);
     if (order.value && Array.isArray(order.value.cartLines)) {
       resolveProductImages(order.value.cartLines);
       syncTransferQuantitiesFromOrder();

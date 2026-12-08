@@ -130,6 +130,19 @@
           <span v-else>Enregistrer le fournisseur IA</span>
         </button>
       </div>
+      <router-link
+        to="/settings/prix-public"
+        class="mt-6 flex items-center gap-3 rounded-2xl border border-gray-200 bg-white p-4 hover:border-blue-300"
+      >
+        <div class="w-11 h-11 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center text-xl">
+          <i class="ri-money-dollar-circle-line"></i>
+        </div>
+        <div class="flex-1">
+          <p class="font-bold text-gray-900">Prix page publique</p>
+          <p class="text-xs text-gray-500">Livraison Tana, avion / bateau, pourcentage, poids et volume par catégorie</p>
+        </div>
+        <i class="ri-arrow-right-s-line text-gray-400 text-xl"></i>
+      </router-link>
     </main>
   </div>
 </template>
