@@ -155,6 +155,12 @@
     />
 
     <!-- Modal doublon image -->
+    <DuplicateProductModal
+      v-if="nameDuplicates.length"
+      :name="newProduct.name"
+      :items="nameDuplicates"
+      @close="nameDuplicates = []"
+    />
     <div v-if="showDuplicateModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-[110] p-4">
       <div class="bg-white rounded-3xl w-full max-w-md max-h-[85vh] flex flex-col shadow-xl">
         <div class="p-6 pb-3 border-b border-gray-100">
@@ -163,7 +169,7 @@
           </div>
           <h3 class="text-lg font-bold text-gray-900 text-center">Image déjà existante</h3>
           <p class="text-sm text-gray-500 text-center mt-1">
-            {{ duplicateProducts.length }} produit(s) similaire(s) trouvé(s) dans le catalogue sur commande.
+            {{ duplicateProducts.length }} produit(s) similaire(s) trouvé(s) (boutique et sur commande).
           </p>
         </div>
         <div class="flex-1 overflow-y-auto p-4 space-y-3">
@@ -180,6 +186,9 @@
             <div class="flex-1 min-w-0">
               <p class="text-sm font-bold text-gray-900 truncate">{{ product.title }}</p>
               <p class="text-xs text-gray-500">Réf: {{ product.field_sku || 'N/A' }}</p>
+              <span :class="['inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold', product._bundle === 'product_commande' ? 'bg-indigo-100 text-indigo-700' : 'bg-blue-100 text-blue-700']">
+                {{ product._bundle === 'product_commande' ? 'Sur commande' : 'Boutique' }}
+              </span>
               <p v-if="product._ai_match_reason" class="text-[10px] text-violet-700 mt-0.5 line-clamp-2">
                 {{ product._ai_match_reason }}
               </p>
@@ -189,7 +198,7 @@
                 {{ product._ai_score }}%
               </span>
               <router-link
-                :to="`/sur-commande/product/${product.nid}`"
+:to="product._bundle === 'product_commande' ? `/sur-commande/product/${product.nid}` : `/product/${product.nid}`"
                 class="block text-xs font-semibold text-indigo-600 hover:underline"
                 @click="showDuplicateModal = false"
               >
@@ -240,6 +249,7 @@ import { storeToRefs } from 'pinia';
 import { proxyImage } from '../../services/image';
 import { analyzeProductImageForSearch, searchProductsByImage, getApiErrorMessage } from '../../services/api';
 import AiAnalysisModal from '../../components/AiAnalysisModal.vue';
+import DuplicateProductModal from '../../components/DuplicateProductModal.vue';
 import ProductAttributesEditor from '../../components/ProductAttributesEditor.vue';
 
 const BUNDLE = 'product_commande';
@@ -266,6 +276,7 @@ const newProduct = ref({
 
 const showSuccessModal = ref(false);
 const showDuplicateModal = ref(false);
+const nameDuplicates = ref([]);
 const duplicateProducts = ref([]);
 const duplicateDismissed = ref(false);
 const successMessage = ref('');
@@ -401,10 +412,21 @@ const runAiAnalysis = async (file) => {
       await productStore.fetchCategories();
     }
     try {
-      const response = await searchProductsByImage(file, BUNDLE);
+      // Doublons photo : catalogue courant + l'autre catalogue (boutique / sur commande).
+      const [own, other] = await Promise.allSettled([
+        searchProductsByImage(file, BUNDLE),
+        searchProductsByImage(file, 'product'),
+      ]);
+      if (own.status === 'rejected') throw own.reason;
+      const response = own.value;
+      const otherRows = other.status === 'fulfilled' && other.value?.data?.status
+        ? (other.value.data.rows || []).map((r) => ({ ...r, _bundle: 'product' }))
+        : [];
       if (response?.data?.status) {
         data = response.data;
-        checkDuplicateImage(data.rows);
+        checkDuplicateImage([...(data.rows || []).map((r) => ({ ...r, _bundle: BUNDLE })), ...otherRows]);
+      } else if (otherRows.length) {
+        checkDuplicateImage(otherRows);
       } else if (response?.data?.message) {
         lastError = response.data.message;
       }
@@ -470,7 +492,9 @@ const getProductThumb = (p) => {
 };
 
 const checkDuplicateImage = (rows) => {
-  const matches = (rows || []).filter((p) => Number(p._ai_score || 0) >= DUPLICATE_SCORE_MIN);
+  const matches = (rows || [])
+    .filter((p) => Number(p._ai_score || 0) >= DUPLICATE_SCORE_MIN)
+    .sort((a, b) => Number(b._ai_score || 0) - Number(a._ai_score || 0));
   duplicateProducts.value = matches;
   if (matches.length > 0) {
     duplicateDismissed.value = false;
@@ -568,14 +592,10 @@ const addNewProduct = async () => {
     return;
   }
 
-  const existingProducts = await productStore.searchProducts(normalizedName, BUNDLE);
-  const duplicate = (existingProducts || []).find((p) => {
-    const title = (p?.title || '').toString().trim().toLowerCase();
-    return title === normalizedName.toLowerCase();
-  });
-
-  if (duplicate) {
-    alert(`Le produit "${normalizedName}" existe déjà dans le catalogue sur commande.`);
+  // Doublon : même nom en boutique OU en sur commande → bloquer et montrer l'article.
+  const dups = await productStore.findDuplicatesAcrossCatalogs(normalizedName);
+  if (dups.length) {
+    nameDuplicates.value = dups;
     return;
   }
 
@@ -605,7 +625,8 @@ const addNewProduct = async () => {
     successMessage.value =
       `Le produit « ${newProduct.value.name} » a été créé (product_commande).${stockMsg}`;
     showSuccessModal.value = true;
-  } else {
+  } else if (response.duplicates?.length) {
+    nameDuplicates.value = response.duplicates;  } else {
     alert('Erreur lors de la sauvegarde : ' + response.message);
   }
 };

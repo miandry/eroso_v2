@@ -403,6 +403,12 @@
               <span>{{ cancelling ? 'Annulation...' : 'Annuler' }}</span>
             </button>
 
+            <button v-if="isAdmin" @click="deleteSelectedOrder" :disabled="deleting"
+              class="w-full px-4 py-3 border border-red-300 text-red-700 rounded-lg font-semibold hover:bg-red-50 disabled:opacity-50 transition-colors flex items-center justify-center space-x-2">
+              <i :class="deleting ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
+              <span>{{ deleting ? 'Suppression...' : 'Supprimer' }}</span>
+            </button>
+
             <button @click="selectedOrder = null"
               class="w-full px-4 py-3 bg-gray-100 text-gray-700 rounded-lg font-semibold hover:bg-gray-200 transition-colors">
               Fermer
@@ -475,7 +481,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useUIStore } from '../stores/useUIStore';
-import { getOrderLocalList, getOrderLocalStats, cancelOrderLocal, updateOrderLocalStatus, updateOrderLocalCartPrice, updateOrderLocalCartPurchasePrice, updateOrderLocalCartQuantity, updateOrderLocalTotal, deleteOrderLocalCartLine, getDetail, saveItem } from '../services/api';
+import { getOrderLocalList, getOrderLocalStats, cancelOrderLocal, updateOrderLocalStatus, updateOrderLocalCartPrice, updateOrderLocalCartPurchasePrice, updateOrderLocalCartQuantity, updateOrderLocalTotal, deleteOrderLocalCartLine, getDetail, saveItem, deleteOrder as deleteOrderApi } from '../services/api';
 import { useProductStore } from '../stores/useProductStore';
 import { proxyImage } from '../services/image';
 import { extractProductImageUrl } from './eroso_commande/orderCommandeShared';
@@ -1243,6 +1249,27 @@ const deleteCartLine = async (cart) => {
       e?.response?.data?.message || e?.message || 'Erreur lors de la suppression.';
   } finally {
     deletingCartNid.value = null;
+  }
+};
+
+const deleting = ref(false);
+const deleteSelectedOrder = async () => {
+  if (!selectedOrder.value || deleting.value) return;
+  const status = getStatus(selectedOrder.value.field_status_local);
+  const stockNote = ['annuler', 'demande_web'].includes(status) ? '' : '\nLe stock des produits sera remis.';
+  if (!window.confirm(`Supprimer définitivement la vente #${selectedOrder.value.nid} ?${stockNote}\nCette action est irréversible.`)) return;
+  deleting.value = true;
+  try {
+    const res = await deleteOrderApi({ space: 'boutique', nid: selectedOrder.value.nid });
+    if (res?.data?.status !== true) throw new Error(res?.data?.message || 'Erreur lors de la suppression.');
+    const nid = selectedOrder.value.nid;
+    orders.value = orders.value.filter((o) => o.nid != nid);
+    selectedOrder.value = null;
+    await productStore.fetchProducts(false, {});
+  } catch (e) {
+    alert(e?.response?.data?.message || e?.message || 'Erreur lors de la suppression.');
+  } finally {
+    deleting.value = false;
   }
 };
 
