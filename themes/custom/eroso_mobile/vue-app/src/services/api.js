@@ -298,6 +298,76 @@ export function getFinanceCategories(params = {}) {
   return api.get('api_solutions/api/v2/mz_eroso/finance/categories', { params });
 }
 
+/** Eroso Livraison : commandes à livrer. params: { space, etape, search, page, limit } */
+export function getLivraisonOrders(params = {}) {
+  return api.get('api_solutions/api/v2/mz_eroso/livraison/orders', { params });
+}
+
+/** Crée une fiche livraison. payload: { items, livreur_nom, livreur_telephone, nombre_colis, notes } */
+export function createLivraison(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/livraison/create', payload);
+}
+
+/** Historique des fiches livraison. params: { page, limit, livreur } */
+export function getLivraisonList(params = {}) {
+  return api.get('api_solutions/api/v2/mz_eroso/livraison/list', { params });
+}
+
+/** Une fiche livraison avec ses commandes. */
+export function getLivraisonDetail(nid) {
+  return api.get('api_solutions/api/v2/mz_eroso/livraison/detail', { params: { nid } });
+}
+
+/** Modifie une fiche livraison. payload: { nid, livreur_id?, nombre_colis?, notes? } */
+export function updateLivraison(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/livraison/update', payload);
+}
+
+/** Retire une commande d'une livraison. payload: { nid, order_nid, revert_status } */
+export function removeLivraisonOrder(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/livraison/remove_order', payload);
+}
+
+/** Passe une commande à un autre livreur. payload: { nid, order_nid, livreur_id } */
+export function moveLivraisonOrder(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/livraison/move_order', payload);
+}
+
+/** Ajoute des commandes à une livraison. payload: { nid, items: [{ space, nid }] } */
+export function addLivraisonOrders(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/livraison/add_orders', payload);
+}
+
+/** Frais de livraison d'une commande. payload: { order_nid, frais } */
+export function setLivraisonFrais(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/livraison/set_frais', payload);
+}
+
+/** Étiquette colis d'une commande (infos client, articles, frais, livreur). */
+export function getEtiquette(orderNid) {
+  return api.get('api_solutions/api/v2/mz_eroso/livraison/etiquette', { params: { order_nid: orderNid } });
+}
+
+/** Enregistre l'étiquette. payload: { order_nid, nom, contact, adresse, frais } */
+export function saveEtiquette(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/livraison/set_etiquette', payload);
+}
+
+/** Livreurs + chiffres. params: { actifs } */
+export function getLivreurs(params = {}) {
+  return api.get('api_solutions/api/v2/mz_eroso/livreurs', { params });
+}
+
+/** Un livreur + ses commandes en cours. */
+export function getLivreurDetail(nid) {
+  return api.get('api_solutions/api/v2/mz_eroso/livreurs/detail', { params: { nid } });
+}
+
+/** Crée / modifie un livreur. payload: { nid?, nom, telephone, notes, actif } */
+export function saveLivreur(payload) {
+  return api.post('api_solutions/api/v2/mz_eroso/livreurs/save', payload);
+}
+
 export function getOrderLocalStats(parameters = null) {
   let path = 'api_solutions/api/v2/mz_eroso/order_local/stats';
   if (parameters) {

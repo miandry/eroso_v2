@@ -106,6 +106,25 @@
         </router-link>
       </div>
 
+      <div v-else-if="isLivraisonSpace" class="sidebar-nav-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2">
+        <div class="px-2 py-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">Livraison</div>
+
+        <router-link to="/livraison" active-class="" exact-active-class="router-link-active" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-sky-50 hover:text-sky-700 group">
+          <i class="ri-home-4-line text-lg"></i>
+          <span class="text-sm font-medium">Accueil livraison</span>
+        </router-link>
+
+        <router-link to="/livraison/commandes" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-sky-50 hover:text-sky-700 group">
+          <i class="ri-truck-line text-lg"></i>
+          <span class="text-sm font-medium">Commandes à livrer</span>
+        </router-link>
+
+        <router-link to="/livraison/livreurs" @click="uiStore.closeSidebar" class="flex items-center space-x-3 px-3 py-3 rounded-xl transition-colors text-gray-600 hover:bg-sky-50 hover:text-sky-700 group">
+          <i class="ri-e-bike-2-line text-lg"></i>
+          <span class="text-sm font-medium">Livreurs (colis)</span>
+        </router-link>
+      </div>
+
       <div v-else class="sidebar-nav-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2">
         <div class="px-2 py-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">Sur commande</div>
 
@@ -171,7 +190,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useUIStore } from '../stores/useUIStore';
 import { logout, logoutCrud } from '../services/api';
-import { clearSelectedApp, getSelectedAppMeta, getSelectedAppId, SPACE_BOUTIQUE, SPACE_DASHBOARD } from '../config/appContext';
+import { clearSelectedApp, getSelectedAppMeta, getSelectedAppId, SPACE_BOUTIQUE, SPACE_DASHBOARD, SPACE_LIVRAISON } from '../config/appContext';
 
 const router = useRouter();
 const route = useRoute();
@@ -181,6 +200,7 @@ const appId = computed(() => (route.fullPath, getSelectedAppId()));
 const spaceLabel = computed(() => (appId.value, getSelectedAppMeta()?.title || ''));
 const isBoutiqueSpace = computed(() => appId.value === SPACE_BOUTIQUE);
 const isDashboardSpace = computed(() => appId.value === SPACE_DASHBOARD);
+const isLivraisonSpace = computed(() => appId.value === SPACE_LIVRAISON);
 const isSidebarOpen = computed(() => uiStore.isSidebarOpen);
 
 const username = localStorage.getItem('username');

@@ -7,6 +7,8 @@ export const SPACE_BOUTIQUE = 'boutique';
 export const SPACE_SUR_COMMANDE = 'sur_commande';
 /** Récapitulatif financier boutique + sur commande (administrateurs). */
 export const SPACE_DASHBOARD = 'dashboard';
+/** Suivi des livraisons : ventes boutique (order_local) + commandes (order_commande). */
+export const SPACE_LIVRAISON = 'livraison';
 
 export const EROSO_APPS = {
   boutique: {
@@ -30,6 +32,13 @@ export const EROSO_APPS = {
     icon: 'ri-line-chart-line',
     accent: 'from-amber-500 to-orange-700',
     adminOnly: true,
+  },
+  livraison: {
+    id: 'livraison',
+    title: 'Eroso Livraison',
+    description: 'Livraison des ventes boutique et des commandes : à envoyer, chez le livreur, livré.',
+    icon: 'ri-truck-line',
+    accent: 'from-sky-500 to-cyan-700',
   },
 };
 
@@ -79,6 +88,9 @@ export function getHomePathForApp(appId) {
   if (appId === SPACE_DASHBOARD) {
     return '/dashboard';
   }
+  if (appId === SPACE_LIVRAISON) {
+    return '/livraison/commandes';
+  }
   return '/products';
 }
 
@@ -89,6 +101,9 @@ export function getDashboardPathForApp(appId) {
   }
   if (appId === SPACE_DASHBOARD) {
     return '/dashboard';
+  }
+  if (appId === SPACE_LIVRAISON) {
+    return '/livraison';
   }
   return '/statistics';
 }

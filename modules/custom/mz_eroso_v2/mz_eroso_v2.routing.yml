@@ -446,3 +446,115 @@ mz_eroso_v2.spa.sur_commande_product_detail:
   requirements:
     _access: 'TRUE'
     id: '\d+'
+
+mz_eroso_v2.api.livraison.orders:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/orders'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::orders'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.livraison.create:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/create'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::createLivraison'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.livraison.list:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/list'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::list'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.livreurs.list:
+  path: '/api_solutions/api/v2/mz_eroso/livreurs'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::livreurs'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.livreurs.detail:
+  path: '/api_solutions/api/v2/mz_eroso/livreurs/detail'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::livreurDetail'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.livreurs.save:
+  path: '/api_solutions/api/v2/mz_eroso/livreurs/save'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::saveLivreur'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.livraison.detail:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/detail'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::detail'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.livraison.update:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/update'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::updateLivraison'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.livraison.remove_order:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/remove_order'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::removeOrder'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.livraison.move_order:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/move_order'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::moveOrder'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.livraison.add_orders:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/add_orders'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::addOrders'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.livraison.set_frais:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/set_frais'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::setFrais'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.livraison.etiquette:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/etiquette'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::etiquette'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET]
+
+mz_eroso_v2.api.livraison.set_etiquette:
+  path: '/api_solutions/api/v2/mz_eroso/livraison/set_etiquette'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\LivraisonController::setEtiquette'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]

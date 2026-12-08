@@ -30,11 +30,18 @@ import AnomaliesPage from './pages/dashboard/AnomaliesPage.vue'
 import StatusOrdersPage from './pages/dashboard/StatusOrdersPage.vue'
 import OrderDetailDashboardPage from './pages/dashboard/OrderDetailDashboardPage.vue'
 import ClientOrdersPage from './pages/dashboard/ClientOrdersPage.vue'
+import LivraisonHomePage from './pages/livraison/LivraisonHomePage.vue'
+import LivraisonOrdersPage from './pages/livraison/LivraisonOrdersPage.vue'
+import LivreursPage from './pages/livraison/LivreursPage.vue'
+import LivreurDetailPage from './pages/livraison/LivreurDetailPage.vue'
+import LivraisonDetailPage from './pages/livraison/LivraisonDetailPage.vue'
+import LivraisonEtiquettesPage from './pages/livraison/LivraisonEtiquettesPage.vue'
 import { EROSO_APP_STORAGE_KEY, EROSO_APPS, getHomePathForApp, clearSelectedApp, isAdminUser } from './config/appContext'
 
 const spaceBoutique = { space: 'boutique' }
 const spaceSurCommande = { space: 'sur_commande' }
 const spaceDashboard = { space: 'dashboard', requiresAdmin: true }
+const spaceLivraison = { space: 'livraison' }
 
 const routes = [
   { path: '/home', component: PublicCatalogPage, name: 'public-home', meta: { public: true } },
@@ -67,6 +74,14 @@ const routes = [
   { path: '/dashboard/commandes', component: ClientOrdersPage, meta: spaceDashboard },
   { path: '/dashboard/statut/:space/:status', component: StatusOrdersPage, meta: spaceDashboard },
   { path: '/dashboard/commande/:space/:nid', component: OrderDetailDashboardPage, meta: spaceDashboard },
+  { path: '/livraison', component: LivraisonHomePage, meta: spaceLivraison },
+  { path: '/livraison/commandes', component: LivraisonOrdersPage, meta: spaceLivraison },
+  { path: '/livraison/voir/:space(boutique|commande)/:nid(\\d+)', component: OrderDetailDashboardPage, meta: spaceLivraison },
+  { path: '/livraison/livraisons/:nid(\\d+)', component: LivraisonDetailPage, meta: spaceLivraison },
+  { path: '/livraison/livraisons/:nid(\\d+)/etiquettes', component: LivraisonEtiquettesPage, meta: spaceLivraison },
+  { path: '/livraison/livreurs', component: LivreursPage, meta: spaceLivraison },
+  { path: '/livraison/livreurs/:nid(\\d+)', component: LivreurDetailPage, meta: spaceLivraison },
+  { path: '/livraison/commande/:nid(\\d+)', component: OrderDetailCommande, meta: spaceLivraison },
 ]
 
 const router = createRouter({

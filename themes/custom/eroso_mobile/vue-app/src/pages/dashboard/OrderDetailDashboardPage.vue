@@ -48,9 +48,40 @@
               <dt class="w-20 shrink-0 text-gray-400">{{ isCommande ? 'Client' : 'Vendeur' }}</dt>
               <dd class="text-gray-800 break-words min-w-0">{{ order.who }}</dd>
             </div>
-            <div v-if="order.notes" class="flex gap-2">
+            <div class="flex gap-2">
               <dt class="w-20 shrink-0 text-gray-400">Infos</dt>
-              <dd class="text-gray-800 break-words whitespace-pre-line min-w-0">{{ order.notes }}</dd>
+              <dd class="flex-1 min-w-0">
+                <template v-if="!editingNotes">
+                  <p v-if="order.notes" class="text-gray-800 break-words whitespace-pre-line">{{ order.notes }}</p>
+                  <p v-else class="text-gray-400 italic">Aucune note</p>
+                  <button
+                    v-if="canEditNotes"
+                    type="button"
+                    class="mt-1 text-xs font-semibold text-sky-700 hover:underline"
+                    @click="startEditNotes"
+                  >
+                    <i class="ri-edit-line"></i> Modifier les notes
+                  </button>
+                </template>
+                <template v-else>
+                  <textarea
+                    v-model="notesDraft"
+                    rows="4"
+                    class="w-full border border-gray-300 rounded-lg px-3 py-2 text-base sm:text-sm"
+                    placeholder="Infos client, adresse, remarques…"
+                  ></textarea>
+                  <p v-if="notesError" class="text-xs text-red-600 mt-1">{{ notesError }}</p>
+                  <div class="flex gap-2 mt-2">
+                    <button type="button" class="flex-1 px-3 py-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700" :disabled="savingNotes" @click="editingNotes = false">
+                      Annuler
+                    </button>
+                    <button type="button" class="flex-1 px-3 py-2 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 disabled:opacity-50" :disabled="savingNotes" @click="saveNotes">
+                      <i v-if="savingNotes" class="ri-loader-4-line animate-spin mr-1"></i>
+                      Enregistrer
+                    </button>
+                  </div>
+                </template>
+              </dd>
             </div>
           </dl>
         </section>
@@ -137,7 +168,7 @@ import {
   formatOrderLocalDate,
 } from '../orderLocalShared';
 
-// Route : /dashboard/commande/:space/:nid — space = 'commande' | 'boutique'
+// Routes : /dashboard/commande/:space/:nid et /livraison/voir/:space/:nid — space = 'commande' | 'boutique'
 const route = useRoute();
 const router = useRouter();
 
@@ -158,6 +189,43 @@ const saving = ref(false);
 const error = ref('');
 const message = ref('');
 const nextStatus = ref('');
+const editingNotes = ref(false);
+const notesDraft = ref('');
+const savingNotes = ref(false);
+const notesError = ref('');
+const canEditNotes = (() => {
+  try {
+    const roles = JSON.parse(localStorage.getItem('roles') || '[]');
+    return Array.isArray(roles) && (roles.includes('administrator') || roles.includes('content_editor'));
+  } catch {
+    return false;
+  }
+})();
+
+function startEditNotes() {
+  notesDraft.value = order.value?.notes || '';
+  notesError.value = '';
+  editingNotes.value = true;
+}
+
+// Notes (field_info) : même enregistrement que les pages Commandes boutique / sur commande.
+async function saveNotes() {
+  if (!order.value || savingNotes.value) return;
+  savingNotes.value = true;
+  notesError.value = '';
+  const value = String(notesDraft.value ?? '');
+  try {
+    const res = await saveItem({ entity_type: 'node', bundle: cfg.value.bundle, nid: Number(nid.value), field_info: value });
+    if (res.data?.status !== true) throw new Error(res.data?.message || 'Échec de l’enregistrement des notes.');
+    order.value = { ...order.value, notes: value };
+    editingNotes.value = false;
+    message.value = 'Notes enregistrées.';
+  } catch (e) {
+    notesError.value = e?.response?.data?.message || e?.message || 'Erreur réseau.';
+  } finally {
+    savingNotes.value = false;
+  }
+}
 
 const isAdmin = (() => {
   try {
@@ -327,7 +395,7 @@ async function changeStatus() {
 
 function goBack() {
   if (window.history.length > 1) router.back();
-  else router.push('/dashboard');
+  else router.push(route.path.startsWith('/livraison') ? '/livraison/commandes' : '/dashboard');
 }
 
 function formatPrice(value) {
@@ -335,6 +403,7 @@ function formatPrice(value) {
 }
 
 watch(() => route.fullPath, () => {
+  editingNotes.value = false;
   if (route.params.nid) load();
 });
 onMounted(load);

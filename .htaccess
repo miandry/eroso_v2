@@ -79,7 +79,7 @@ AddEncoding gzip svgz
   RewriteCond %{HTTP_HOST} ^(www\.)?(eroso\.local|eroso-madagascar\.com|eroso-test\.platforme\.site)(:\d+)?$ [NC]
   RewriteRule ^$ /themes/custom/eroso_mobile/spa.html [L]
   RewriteCond %{HTTP_HOST} ^(www\.)?(eroso\.local|eroso-madagascar\.com|eroso-test\.platforme\.site)(:\d+)?$ [NC]
-  RewriteRule ^(home|login|front-desk|about|products|stock-insert|stock-list|caisse-locale|product-insert|product|statistics|commandes|settings|sur-commande|dashboard)(/.*)?$ /themes/custom/eroso_mobile/spa.html [L]
+  RewriteRule ^(home|login|front-desk|about|products|stock-insert|stock-list|caisse-locale|product-insert|product|statistics|commandes|settings|sur-commande|dashboard|livraison)(/.*)?$ /themes/custom/eroso_mobile/spa.html [L]
 
   # Set "protossl" to "s" if we were accessed via https://.  This is used later
   # if you enable "www." stripping or enforcement, in order to ensure that

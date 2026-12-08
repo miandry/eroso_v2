@@ -1,0 +1,651 @@
+<template>
+  <div class="bg-gray-50 font-sans min-h-screen">
+    <nav class="fixed top-0 left-0 right-0 lg:left-64 bg-white shadow-sm z-40 border-b border-sky-100">
+      <div class="flex items-center justify-between gap-2 px-4 py-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <button type="button" class="p-1 -ml-1 text-gray-600 cursor-pointer lg:hidden" @click="uiStore.toggleSidebar">
+            <i class="ri-menu-2-line ri-lg"></i>
+          </button>
+          <h1 class="text-lg font-semibold text-gray-900 truncate leading-tight">
+            {{ view === 'historique' ? 'Livraisons' : 'Commandes à livrer' }}
+            <span class="text-gray-400">({{ view === 'historique' ? histTotal : total }})</span>
+          </h1>
+        </div>
+        <button
+          type="button"
+          :disabled="loading"
+          class="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 shrink-0"
+          title="Actualiser"
+          @click="refresh"
+        >
+          <i :class="['ri-refresh-line text-lg', loading ? 'animate-spin' : '']"></i>
+        </button>
+      </div>
+      <div class="flex gap-2 px-4 pb-3">
+        <button
+          v-for="v in views"
+          :key="v.id"
+          type="button"
+          :class="[
+            'px-3 py-1.5 rounded-full text-xs font-bold transition-colors',
+            view === v.id ? 'bg-sky-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200',
+          ]"
+          @click="setView(v.id)"
+        >
+          <i :class="v.icon"></i> {{ v.label }}
+        </button>
+      </div>
+    </nav>
+
+    <!-- Commandes -->
+    <main v-if="view === 'commandes'" class="pt-28 pb-32 px-4 lg:ml-64 max-w-3xl">
+      <div class="relative mb-3">
+        <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <input
+          v-model="searchQuery"
+          type="search"
+          placeholder="Titre, notes, client, n° (boutique et sur commande)…"
+          class="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
+        />
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <div class="inline-flex rounded-xl bg-gray-100 p-1">
+          <button
+            v-for="t in tabs"
+            :key="t.id"
+            type="button"
+            :class="[
+              'px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors',
+              tab === t.id ? 'bg-white shadow-sm ' + t.activeText : 'text-gray-500 hover:text-gray-700',
+            ]"
+            @click="setTab(t.id)"
+          >
+            {{ t.label }}
+            <span class="text-xs font-normal text-gray-400">{{ counts[t.id] ?? '' }}</span>
+          </button>
+        </div>
+        <select
+          v-model="etape"
+          class="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white text-gray-700"
+          @change="fetchRows(false)"
+        >
+          <option v-for="e in etapes" :key="e.id" :value="e.id">{{ e.label }}</option>
+        </select>
+        <label v-if="rows.length" class="ml-auto flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+          <input type="checkbox" class="w-4 h-4 accent-sky-600" :checked="allVisibleSelected" @change="toggleAllVisible" />
+          Tout sélectionner
+        </label>
+      </div>
+
+      <div v-if="notice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-sm mb-3 flex items-start gap-2">
+        <i class="ri-checkbox-circle-line text-lg leading-5"></i>
+        <span class="flex-1">{{ notice }}</span>
+        <button type="button" class="text-emerald-600" @click="notice = ''"><i class="ri-close-line"></i></button>
+      </div>
+
+      <div class="space-y-3">
+        <div v-if="error" class="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-sm whitespace-pre-line">{{ error }}</div>
+
+        <div v-if="loading" class="py-12 text-center text-gray-400">
+          <i class="ri-loader-4-line animate-spin text-3xl"></i>
+        </div>
+
+        <p v-else-if="!rows.length && !error" class="py-12 text-center text-sm text-gray-400">Aucune commande.</p>
+
+        <article
+          v-for="row in rows"
+          :key="keyOf(row)"
+          :class="[
+            'bg-white border rounded-2xl shadow-sm p-4 cursor-pointer flex gap-3',
+            isSelected(row) ? 'border-sky-400 ring-2 ring-sky-100' : 'border-gray-100 hover:border-sky-200',
+          ]"
+          @click="toggleRow(row)"
+        >
+          <label class="pt-0.5 -m-2 p-2 shrink-0 cursor-pointer" @click.stop>
+            <input type="checkbox" class="w-5 h-5 accent-sky-600" :checked="isSelected(row)" @change="toggleRow(row)" />
+          </label>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <span
+                  :class="[
+                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide',
+                    row.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700',
+                  ]"
+                >
+                  {{ row.space === 'boutique' ? 'Boutique' : 'Sur commande' }}
+                </span>
+                <p class="text-sm font-bold text-gray-900 leading-snug break-words mt-1">
+                  {{ row.title || (row.space === 'boutique' ? `Vente #${row.nid}` : `Commande #${row.nid}`) }}
+                </p>
+              </div>
+              <span class="shrink-0 text-[10px] text-gray-400 pt-0.5">#{{ row.nid }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-2 mt-1">
+              <p class="text-lg font-black text-sky-700">{{ formatPrice(row.total) }} Ar</p>
+              <span :class="['text-xs font-semibold px-2 py-0.5 rounded-lg', statusClass(row)]">{{ statusLabel(row) }}</span>
+            </div>
+            <p v-if="row.client_name" class="text-xs text-gray-600 flex items-center gap-1 mt-1">
+              <i class="ri-user-line text-gray-400"></i><span class="break-words">{{ row.client_name }}</span>
+            </p>
+            <p v-if="row.notes" class="text-xs text-gray-500 mt-0.5 line-clamp-3 break-words whitespace-pre-line">{{ row.notes }}</p>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-gray-400">
+              <span>{{ formatDateTime(row.created) }}</span>
+              <span v-if="row.livraison" class="text-sky-700 font-semibold">
+                <i class="ri-truck-line"></i> {{ row.livraison.livreur_nom }}
+                <template v-if="row.livraison.livreur_telephone"> · {{ row.livraison.livreur_telephone }}</template>
+              </span>
+              <router-link
+                :to="`/livraison/voir/${row.space}/${row.nid}`"
+                class="text-sky-700 font-semibold hover:underline"
+                @click.stop
+              >
+                <i class="ri-eye-line"></i> Voir
+              </router-link>
+              <button
+                type="button"
+                class="px-2 py-0.5 rounded-md bg-fuchsia-50 text-fuchsia-700 font-bold hover:bg-fuchsia-100"
+                @click.stop="labelNid = row.nid"
+              >
+                <i class="ri-price-tag-3-line"></i> Prêt
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <div v-if="hasMore && !loading" class="text-center">
+          <button
+            type="button"
+            class="px-4 py-2 rounded-lg text-sm font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50"
+            :disabled="loadingMore"
+            @click="fetchRows(true)"
+          >
+            <i v-if="loadingMore" class="ri-loader-4-line animate-spin mr-1"></i>
+            Charger plus
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Historique des livraisons -->
+    <main v-else class="pt-28 pb-24 px-4 lg:ml-64 max-w-3xl">
+      <div class="relative mb-3">
+        <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <input
+          v-model="histSearch"
+          type="search"
+          placeholder="Livreur, téléphone, produit, client / info, n°…"
+          class="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
+        />
+      </div>
+      <div v-if="histError" class="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-sm mb-3">{{ histError }}</div>
+      <div v-if="loading && !history.length" class="py-12 text-center text-gray-400">
+        <i class="ri-loader-4-line animate-spin text-3xl"></i>
+      </div>
+      <p v-else-if="!history.length" class="py-12 text-center text-sm text-gray-400">{{ histSearchParam() ? 'Aucune livraison pour cette recherche.' : 'Aucune livraison enregistrée.' }}</p>
+      <div class="space-y-3">
+        <article v-for="l in history" :key="l.nid" class="bg-white border border-sky-100 rounded-2xl shadow-sm p-4 cursor-pointer hover:border-sky-300" @click="router.push(`/livraison/livraisons/${l.nid}`)">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-gray-900 flex items-center gap-1">
+                <i class="ri-truck-line text-sky-600"></i>
+                <router-link v-if="l.livreur_id" :to="`/livraison/livreurs/${l.livreur_id}`" class="hover:underline" @click.stop>{{ l.livreur_nom || '—' }}</router-link>
+                <span v-else>{{ l.livreur_nom || '—' }}</span>
+              </p>
+              <p v-if="l.livreur_telephone" class="text-xs text-gray-600 mt-0.5">
+                <i class="ri-phone-line text-gray-400"></i>
+                <a :href="`tel:${l.livreur_telephone}`" class="hover:underline">{{ l.livreur_telephone }}</a>
+              </p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-black text-sky-700">{{ formatPrice(l.orders_total) }} Ar</p>
+              <p class="text-[11px] text-gray-500">{{ l.nombre_colis }} colis · {{ l.orders_count }} commande(s)</p>
+            </div>
+          </div>
+          <p v-if="l.notes" class="text-xs text-gray-600 mt-2 bg-gray-50 rounded-lg p-2 whitespace-pre-line">{{ l.notes }}</p>
+          <ul class="mt-2 space-y-1">
+            <li v-for="o in l.orders" :key="o.space + o.nid" class="text-[11px] text-gray-700 flex items-center gap-2">
+              <span :class="['px-1.5 py-0.5 rounded text-[9px] font-bold uppercase', o.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700']">
+                {{ o.space === 'boutique' ? 'B' : 'C' }}
+              </span>
+              <span class="truncate flex-1">{{ o.title }} <span class="text-gray-400">#{{ o.nid }}</span></span>
+              <span :class="['shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold', statusClass(o)]">{{ statusLabel(o) }}</span>
+              <span class="tabular-nums text-gray-500 shrink-0">{{ formatPrice(o.total) }}</span>
+            </li>
+          </ul>
+          <p class="text-[10px] text-gray-400 mt-2">
+            {{ formatDateTime(l.created) }}<template v-if="l.author"> · par {{ l.author }}</template> · #{{ l.nid }}
+            <span class="float-right text-sky-700 font-semibold">Voir / modifier <i class="ri-arrow-right-s-line"></i></span>
+          </p>
+        </article>
+        <div v-if="history.length < histTotal" class="text-center">
+          <button
+            type="button"
+            class="px-4 py-2 rounded-lg text-sm font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50"
+            :disabled="loadingMore"
+            @click="fetchHistory(true)"
+          >
+            <i v-if="loadingMore" class="ri-loader-4-line animate-spin mr-1"></i>
+            Charger plus
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Barre de sélection -->
+    <div v-if="view === 'commandes' && selectedCount" class="fixed bottom-4 left-0 right-0 z-40 px-4 lg:pl-72 pointer-events-none">
+      <div class="max-w-3xl mx-auto lg:mx-0 bg-gray-900 text-white rounded-2xl shadow-lg px-4 py-3 flex items-center gap-3 pointer-events-auto">
+        <i class="ri-truck-line text-xl text-sky-400"></i>
+        <div class="flex-1 min-w-0 text-sm">
+          <span class="font-bold">{{ selectedCount }}</span> sélectionnée(s)
+          <span class="text-gray-400 text-xs block sm:inline sm:ml-1">
+            {{ selectedBoutique.length }} boutique · {{ selectedCommande.length }} sur commande
+          </span>
+        </div>
+        <button type="button" class="px-3 py-2 rounded-lg text-sm text-gray-300 hover:bg-gray-800" @click="clearSelection">Vider</button>
+        <button
+          v-if="canEdit"
+          type="button"
+          class="px-4 py-2 rounded-lg bg-sky-500 text-white text-sm font-bold hover:bg-sky-400 text-left leading-tight"
+          @click="openForm"
+        >
+          Envoyer au livreur
+          <span class="block text-xs font-semibold text-sky-50">{{ formatPrice(selectedTotal) }} Ar</span>
+        </button>
+      </div>
+    </div>
+
+    <EtiquetteModal v-if="labelNid" :order-nid="labelNid" @close="labelNid = null" />
+
+    <!-- Formulaire livreur -->
+    <div v-if="formOpen" class="fixed inset-0 z-[60] bg-black/40 flex items-end sm:items-center justify-center" @click.self="closeForm">
+      <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between px-5 pt-4 pb-2">
+          <h2 class="text-base font-bold text-gray-900">Livraison de {{ selectedCount }} commande(s)</h2>
+          <button type="button" class="p-1 text-gray-400 hover:text-gray-600" :disabled="saving" @click="closeForm">
+            <i class="ri-close-line text-xl"></i>
+          </button>
+        </div>
+        <div class="mx-5 mb-2 rounded-xl bg-sky-50 border border-sky-100 px-4 py-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-sky-800 uppercase tracking-wide">Montant total</span>
+            <span class="text-xl font-black text-sky-700">{{ formatPrice(selectedTotal) }} Ar</span>
+          </div>
+          <p class="text-xs text-gray-500 mt-1">
+            Les commandes « à envoyer » passeront en <b>Envoi livreur</b> (boutique) / <b>En livraison</b> (sur commande).
+          </p>
+        </div>
+
+        <div class="px-5 py-4 space-y-4">
+          <label class="block">
+            <span class="text-xs font-semibold text-gray-600">Livreur *</span>
+            <select
+              v-model="form.livreur_id"
+              class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm bg-white"
+              @change="onLivreurChange"
+            >
+              <option value="">— Choisir un livreur —</option>
+              <option v-for="l in livreurs" :key="l.nid" :value="String(l.nid)">
+                {{ l.nom }}{{ l.telephone ? ` · ${l.telephone}` : '' }}{{ l.en_cours_commandes ? ` (${l.en_cours_commandes} en cours)` : '' }}
+              </option>
+              <option value="new">+ Nouveau livreur…</option>
+            </select>
+            <router-link to="/livraison/livreurs" class="text-[11px] text-sky-700 hover:underline mt-1 inline-block">Gérer les livreurs</router-link>
+          </label>
+          <template v-if="form.livreur_id === 'new'">
+            <label class="block">
+              <span class="text-xs font-semibold text-gray-600">Nom du nouveau livreur *</span>
+              <input v-model="form.livreur_nom" type="text" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm" />
+            </label>
+            <label class="block">
+              <span class="text-xs font-semibold text-gray-600">Téléphone</span>
+              <input v-model="form.livreur_telephone" type="tel" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm" />
+            </label>
+          </template>
+          <p v-else-if="form.livreur_telephone" class="text-xs text-gray-600 -mt-2">
+            <i class="ri-phone-line text-gray-400"></i> {{ form.livreur_telephone }}
+          </p>
+          <label class="block">
+            <span class="text-xs font-semibold text-gray-600">Nombre de colis</span>
+            <input v-model.number="form.nombre_colis" type="number" min="0" step="1" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm" />
+          </label>
+          <label class="block">
+            <span class="text-xs font-semibold text-gray-600">Notes</span>
+            <textarea v-model="form.notes" rows="3" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-base sm:text-sm"></textarea>
+          </label>
+
+          <div v-if="formError" class="bg-red-50 border border-red-200 text-red-700 rounded-lg p-2 text-xs whitespace-pre-line">{{ formError }}</div>
+        </div>
+
+        <div class="px-5 pb-5 flex gap-2">
+          <button type="button" class="flex-1 px-4 py-2.5 rounded-lg border border-gray-200 text-sm font-semibold text-gray-700" :disabled="saving" @click="closeForm">
+            Annuler
+          </button>
+          <button
+            type="button"
+            class="flex-1 px-4 py-2.5 rounded-lg bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 disabled:opacity-50"
+            :disabled="saving || !livreurReady"
+            @click="saveForm"
+          >
+            <i v-if="saving" class="ri-loader-4-line animate-spin mr-1"></i>
+            {{ saving ? 'Enregistrement…' : 'Valider la livraison' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useUIStore } from '../../stores/useUIStore';
+import { getLivraisonOrders, createLivraison, getLivraisonList, getLivreurs } from '../../services/api';
+import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
+import { getUserRoles } from './livraisonShared';
+import EtiquetteModal from './EtiquetteModal.vue';
+
+// Route : /livraison/commandes?space=total|boutique|commande&etape=a_envoyer|en_cours|all&vue=historique
+const route = useRoute();
+const router = useRouter();
+const uiStore = useUIStore();
+
+const PAGE_SIZE = 30;
+const views = [
+  { id: 'commandes', label: 'Commandes', icon: 'ri-file-list-3-line' },
+  { id: 'historique', label: 'Livraisons', icon: 'ri-history-line' },
+];
+const tabs = [
+  { id: 'total', label: 'Tout', activeText: 'text-sky-700' },
+  { id: 'boutique', label: 'Boutique', activeText: 'text-emerald-700' },
+  { id: 'commande', label: 'Sur commande', activeText: 'text-indigo-700' },
+];
+const etapes = [
+  { id: 'a_envoyer', label: 'À envoyer' },
+  { id: 'en_cours', label: 'Chez le livreur' },
+  { id: 'all', label: 'Tout' },
+];
+const BOUTIQUE_STATUS_LABELS = {
+  sortie: 'Sortie',
+  envoi_livreur: 'Envoi livreur',
+  livre_np: 'Livré non payé',
+  livre_p: 'Livré payé',
+  annuler: 'Annulé',
+};
+
+const roles = getUserRoles();
+const canEdit = roles.includes('administrator') || roles.includes('content_editor');
+
+const q = route.query;
+const view = ref(q.vue === 'historique' ? 'historique' : 'commandes');
+const tab = ref(tabs.some((t) => t.id === q.space) ? q.space : 'total');
+const etape = ref(etapes.some((e) => e.id === q.etape) ? q.etape : 'a_envoyer');
+const searchQuery = ref(typeof q.search === 'string' ? q.search : '');
+
+const rows = ref([]);
+const total = ref(0);
+const counts = ref({});
+const page = ref(0);
+const loading = ref(false);
+const loadingMore = ref(false);
+const error = ref('');
+const notice = ref('');
+let searchTimer = null;
+let requestId = 0;
+
+const history = ref([]);
+const histTotal = ref(0);
+const histPage = ref(0);
+const histError = ref('');
+const labelNid = ref(null);
+const histSearch = ref(typeof q.hsearch === 'string' ? q.hsearch : '');
+let histTimer = null;
+let histReq = 0;
+
+const selected = ref(new Map());
+const formOpen = ref(false);
+const saving = ref(false);
+const formError = ref('');
+const form = reactive({ livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: 0, notes: '' });
+
+// Livreurs actifs (fiches « livreur » Drupal) pour le formulaire.
+const livreurs = ref([]);
+async function loadLivreurs() {
+  try {
+    const res = await getLivreurs({ actifs: 1 });
+    livreurs.value = Array.isArray(res.data?.rows) ? res.data.rows : [];
+  } catch {
+    livreurs.value = [];
+  }
+}
+function onLivreurChange() {
+  const l = livreurs.value.find((x) => String(x.nid) === form.livreur_id);
+  form.livreur_nom = l ? l.nom : '';
+  form.livreur_telephone = l ? l.telephone || '' : '';
+}
+const livreurReady = computed(() => (form.livreur_id === 'new' ? !!form.livreur_nom.trim() : !!form.livreur_id));
+
+const hasMore = computed(() => rows.value.length < total.value);
+const selectedCount = computed(() => selected.value.size);
+const selectedItems = computed(() => [...selected.value.values()]);
+const selectedBoutique = computed(() => selectedItems.value.filter((r) => r.space === 'boutique'));
+const selectedCommande = computed(() => selectedItems.value.filter((r) => r.space === 'commande'));
+const selectedTotal = computed(() => selectedItems.value.reduce((s, r) => s + (Number(r.total) || 0), 0));
+const allVisibleSelected = computed(() => rows.value.length > 0 && rows.value.every((r) => selected.value.has(keyOf(r))));
+
+function keyOf(row) {
+  return `${row.space}-${row.nid}`;
+}
+function isSelected(row) {
+  return selected.value.has(keyOf(row));
+}
+function toggleRow(row) {
+  const next = new Map(selected.value);
+  const k = keyOf(row);
+  if (next.has(k)) next.delete(k);
+  else next.set(k, row);
+  selected.value = next;
+}
+function toggleAllVisible() {
+  const next = new Map(selected.value);
+  if (allVisibleSelected.value) rows.value.forEach((r) => next.delete(keyOf(r)));
+  else rows.value.forEach((r) => next.set(keyOf(r), r));
+  selected.value = next;
+}
+function clearSelection() {
+  selected.value = new Map();
+}
+
+function searchParam() {
+  const s = searchQuery.value.trim();
+  return s.length >= 2 ? s : '';
+}
+
+function histSearchParam() {
+  const v = histSearch.value.trim();
+  return v.length >= 2 ? v : '';
+}
+
+function syncUrl() {
+  const query = {};
+  if (view.value === 'historique') query.vue = 'historique';
+  if (tab.value !== 'total') query.space = tab.value;
+  if (etape.value !== 'a_envoyer') query.etape = etape.value;
+  if (searchParam()) query.search = searchParam();
+  if (view.value === 'historique' && histSearchParam()) query.hsearch = histSearchParam();
+  router.replace({ path: route.path, query });
+}
+
+async function fetchRows(append = false) {
+  const id = ++requestId;
+  if (append) loadingMore.value = true;
+  else {
+    loading.value = true;
+    syncUrl();
+  }
+  error.value = '';
+  const nextPage = append ? page.value + 1 : 0;
+  try {
+    const params = { space: tab.value, etape: etape.value, page: nextPage, limit: PAGE_SIZE };
+    if (searchParam()) params.search = searchParam();
+    const res = await getLivraisonOrders(params);
+    if (id !== requestId) return;
+    const list = Array.isArray(res.data?.rows) ? res.data.rows : [];
+    rows.value = append ? [...rows.value, ...list] : list;
+    total.value = res.data?.total ?? rows.value.length;
+    counts.value = res.data?.counts || {};
+    page.value = nextPage;
+    if (append && !list.length) total.value = rows.value.length;
+  } catch (e) {
+    if (id !== requestId) return;
+    error.value = e?.response?.data?.message || 'Impossible de charger les commandes.';
+    if (!append) rows.value = [];
+  } finally {
+    if (id === requestId) {
+      loading.value = false;
+      loadingMore.value = false;
+    }
+  }
+}
+
+async function fetchHistory(append = false) {
+  if (append) loadingMore.value = true;
+  else {
+    loading.value = true;
+    syncUrl();
+  }
+  histError.value = '';
+  const nextPage = append ? histPage.value + 1 : 0;
+  try {
+    const id = ++histReq;
+    const params = { page: nextPage, limit: 20 };
+    if (histSearchParam()) params.search = histSearchParam();
+    const res = await getLivraisonList(params);
+    if (id !== histReq) return;
+    const list = Array.isArray(res.data?.rows) ? res.data.rows : [];
+    history.value = append ? [...history.value, ...list] : list;
+    histTotal.value = res.data?.total ?? history.value.length;
+    histPage.value = nextPage;
+    if (append && !list.length) histTotal.value = history.value.length;
+  } catch (e) {
+    histError.value = e?.response?.data?.message || 'Impossible de charger les livraisons.';
+  } finally {
+    loading.value = false;
+    loadingMore.value = false;
+  }
+}
+
+function refresh() {
+  if (view.value === 'historique') fetchHistory(false);
+  else fetchRows(false);
+}
+
+function setView(id) {
+  if (view.value === id) return;
+  view.value = id;
+  refresh();
+}
+
+function setTab(id) {
+  if (tab.value === id) return;
+  tab.value = id;
+  fetchRows(false);
+}
+
+function openForm() {
+  Object.assign(form, { livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: selectedCount.value, notes: '' });
+  formError.value = '';
+  formOpen.value = true;
+  loadLivreurs();
+}
+
+function closeForm() {
+  if (!saving.value) formOpen.value = false;
+}
+
+async function saveForm() {
+  const nom = form.livreur_nom.trim();
+  if (saving.value || !livreurReady.value) return;
+  saving.value = true;
+  formError.value = '';
+  const items = selectedItems.value.map((r) => ({ space: r.space, nid: r.nid }));
+  try {
+    const res = await createLivraison({
+      items,
+      livreur_id: form.livreur_id && form.livreur_id !== 'new' ? Number(form.livreur_id) : 0,
+      livreur_nom: nom,
+      livreur_telephone: form.livreur_telephone.trim(),
+      nombre_colis: Number(form.nombre_colis) || 0,
+      notes: form.notes.trim(),
+    });
+    const data = res.data || {};
+    if (!data.livraison) throw new Error(data.message || "Erreur à l'enregistrement.");
+    const errs = data.errors || [];
+    const failed = new Set(errs.map((e) => `${e.space}-${e.nid}`));
+    const next = new Map();
+    selectedItems.value.forEach((r) => {
+      if (failed.has(keyOf(r))) next.set(keyOf(r), r);
+    });
+    selected.value = next;
+    if (errs.length) {
+      formError.value = `Livraison #${data.livraison.nid} créée, mais ${errs.length} commande(s) en erreur :\n${errs.map((e) => `#${e.nid} : ${e.message}`).join('\n')}`;
+    } else {
+      formOpen.value = false;
+      notice.value = `Livraison #${data.livraison.nid} enregistrée : ${items.length} commande(s) confiée(s) à ${nom}.`;
+    }
+    fetchRows(false);
+  } catch (e) {
+    formError.value = e?.response?.data?.message || e?.message || "Erreur à l'enregistrement.";
+  } finally {
+    saving.value = false;
+  }
+}
+
+function statusLabel(row) {
+  const labels = row.space === 'boutique' ? BOUTIQUE_STATUS_LABELS : COMMANDE_STATUS_LABELS;
+  return labels[row.status] || row.status || 'Sans statut';
+}
+
+function statusClass(row) {
+  const s = row.status;
+  if (s === 'annuler') return 'bg-red-50 text-red-600';
+  if (s === 'livre_p' || s === 'payer_recue') return 'bg-emerald-50 text-emerald-700';
+  if (s === 'envoi_livreur' || s === 'en_livraison') return 'bg-sky-50 text-sky-700';
+  if (s === 'livre_np') return 'bg-amber-50 text-amber-700';
+  return 'bg-gray-100 text-gray-600';
+}
+
+function formatPrice(value) {
+  return Math.round(Number(value) || 0).toLocaleString('fr-FR');
+}
+
+function formatDateTime(ts) {
+  if (!ts) return '';
+  return new Date(Number(ts) * 1000).toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+watch(searchQuery, (now, prev) => {
+  if (searchTimer) clearTimeout(searchTimer);
+  if (now.trim().length < 2 && (prev || '').trim().length < 2) return;
+  searchTimer = setTimeout(() => fetchRows(false), 400);
+});
+
+watch(histSearch, (now, prev) => {
+  if (histTimer) clearTimeout(histTimer);
+  if (now.trim().length < 2 && (prev || '').trim().length < 2) return;
+  histTimer = setTimeout(() => fetchHistory(false), 400);
+});
+
+onMounted(refresh);
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer);
+  if (histTimer) clearTimeout(histTimer);
+});
+</script>

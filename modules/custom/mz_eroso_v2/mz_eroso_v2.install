@@ -438,3 +438,251 @@ function mz_eroso_v2_update_10014() {
   drupal_flush_all_caches();
   return t('field_date_paiement ajouté sur : @b', ['@b' => $created ? implode(', ', $created) : 'déjà présent']);
 }
+
+/**
+ * Type de contenu « livraison » : livreur, téléphone, nombre de colis, notes
+ * et commandes livrées (order_local + order_commande).
+ */
+function mz_eroso_v2_update_10015() {
+  $type_storage = \Drupal::entityTypeManager()->getStorage('node_type');
+  if (!$type_storage->load('livraison')) {
+    $type_storage->create([
+      'type' => 'livraison',
+      'name' => 'Livraison',
+      'description' => 'Remise de commandes à un livreur (Eroso Livraison).',
+      'new_revision' => TRUE,
+    ])->save();
+  }
+
+  $fields = [
+    'field_livreur_nom' => ['type' => 'string', 'label' => 'Nom du livreur', 'settings' => ['max_length' => 255], 'cardinality' => 1, 'widget' => 'string_textfield', 'formatter' => 'string'],
+    'field_livreur_telephone' => ['type' => 'string', 'label' => 'Téléphone', 'settings' => ['max_length' => 64], 'cardinality' => 1, 'widget' => 'string_textfield', 'formatter' => 'string'],
+    'field_nombre_colis' => ['type' => 'integer', 'label' => 'Nombre de colis', 'settings' => [], 'cardinality' => 1, 'widget' => 'number', 'formatter' => 'number_integer'],
+    'field_info' => ['type' => 'string_long', 'label' => 'Notes', 'settings' => [], 'cardinality' => 1, 'widget' => 'string_textarea', 'formatter' => 'basic_string'],
+    'field_livraison_orders' => ['type' => 'entity_reference', 'label' => 'Commandes', 'settings' => ['target_type' => 'node'], 'cardinality' => -1, 'widget' => 'entity_reference_autocomplete', 'formatter' => 'entity_reference_label'],
+  ];
+
+  $repo = \Drupal::service('entity_display.repository');
+  $form_display = $repo->getFormDisplay('node', 'livraison', 'default');
+  $view_display = $repo->getViewDisplay('node', 'livraison', 'default');
+  $weight = 1;
+  $created = [];
+  foreach ($fields as $name => $info) {
+    $storage = FieldStorageConfig::loadByName('node', $name);
+    if (!$storage) {
+      $storage = FieldStorageConfig::create([
+        'field_name' => $name,
+        'entity_type' => 'node',
+        'type' => $info['type'],
+        'settings' => $info['settings'],
+        'cardinality' => $info['cardinality'],
+      ]);
+      $storage->save();
+    }
+    if (!FieldConfig::loadByName('node', 'livraison', $name)) {
+      $field_settings = [];
+      if ($name === 'field_livraison_orders') {
+        $field_settings = [
+          'handler' => 'default:node',
+          'handler_settings' => ['target_bundles' => ['order_local' => 'order_local', 'order_commande' => 'order_commande']],
+        ];
+      }
+      FieldConfig::create([
+        'field_storage' => $storage,
+        'bundle' => 'livraison',
+        'label' => $info['label'],
+        'required' => $name === 'field_livreur_nom',
+        'settings' => $field_settings,
+      ])->save();
+      $created[] = $name;
+    }
+    // field_info existe déjà (order_local / order_commande) : suivre son type.
+    if ($storage->getType() === 'text_long') {
+      $info['widget'] = 'text_textarea';
+      $info['formatter'] = 'text_default';
+    }
+    elseif ($storage->getType() === 'string') {
+      $info['widget'] = 'string_textfield';
+      $info['formatter'] = 'string';
+    }
+    $form_display->setComponent($name, ['type' => $info['widget'], 'weight' => $weight]);
+    $view_display->setComponent($name, ['type' => $info['formatter'], 'label' => 'above', 'weight' => $weight]);
+    $weight++;
+  }
+  $form_display->save();
+  $view_display->save();
+
+  drupal_flush_all_caches();
+  return t('Type livraison prêt. Champs ajoutés : @f', ['@f' => $created ? implode(', ', $created) : 'déjà présents']);
+}
+
+/**
+ * Type de contenu « livreur » (nom, téléphone, notes, actif) et lien
+ * livraison → livreur (field_livreur). Les livreurs déjà saisis en texte
+ * sur les livraisons sont créés et reliés.
+ */
+function mz_eroso_v2_update_10016() {
+  $type_storage = \Drupal::entityTypeManager()->getStorage('node_type');
+  if (!$type_storage->load('livreur')) {
+    $type_storage->create([
+      'type' => 'livreur',
+      'name' => 'Livreur',
+      'description' => 'Livreur (Eroso Livraison).',
+      'new_revision' => TRUE,
+    ])->save();
+  }
+  if (!$type_storage->load('livraison')) {
+    return t('Type livraison absent : lancer d’abord la mise à jour 10015.');
+  }
+
+  $repo = \Drupal::service('entity_display.repository');
+  $add = function (string $bundle, string $name, string $type, array $storage_settings, int $cardinality, string $label, array $field_settings, string $widget, string $formatter, int $weight) use ($repo) {
+    $storage = FieldStorageConfig::loadByName('node', $name);
+    if (!$storage) {
+      $storage = FieldStorageConfig::create([
+        'field_name' => $name,
+        'entity_type' => 'node',
+        'type' => $type,
+        'settings' => $storage_settings,
+        'cardinality' => $cardinality,
+      ]);
+      $storage->save();
+    }
+    if (!FieldConfig::loadByName('node', $bundle, $name)) {
+      FieldConfig::create([
+        'field_storage' => $storage,
+        'bundle' => $bundle,
+        'label' => $label,
+        'required' => FALSE,
+        'settings' => $field_settings,
+      ])->save();
+    }
+    if ($storage->getType() === 'text_long') {
+      $widget = 'text_textarea';
+      $formatter = 'text_default';
+    }
+    $repo->getFormDisplay('node', $bundle, 'default')->setComponent($name, ['type' => $widget, 'weight' => $weight])->save();
+    $repo->getViewDisplay('node', $bundle, 'default')->setComponent($name, ['type' => $formatter, 'label' => 'above', 'weight' => $weight])->save();
+  };
+
+  $add('livreur', 'field_livreur_telephone', 'string', ['max_length' => 64], 1, 'Téléphone', [], 'string_textfield', 'string', 1);
+  $add('livreur', 'field_info', 'string_long', [], 1, 'Notes', [], 'string_textarea', 'basic_string', 2);
+  $add('livreur', 'field_livreur_actif', 'boolean', [], 1, 'Actif', ['on_label' => 'Actif', 'off_label' => 'Inactif'], 'boolean_checkbox', 'boolean', 3);
+  $add('livraison', 'field_livreur', 'entity_reference', ['target_type' => 'node'], 1, 'Livreur', [
+    'handler' => 'default:node',
+    'handler_settings' => ['target_bundles' => ['livreur' => 'livreur']],
+  ], 'entity_reference_autocomplete', 'entity_reference_label', 0);
+
+  // Relier les livraisons existantes (nom saisi en texte) à un livreur.
+  $node_storage = \Drupal::entityTypeManager()->getStorage('node');
+  $by_name = [];
+  $linked = 0;
+  $nids = \Drupal::entityQuery('node')->accessCheck(FALSE)->condition('type', 'livraison')->execute();
+  foreach ($node_storage->loadMultiple($nids) as $livraison) {
+    if (!$livraison->get('field_livreur')->isEmpty()) {
+      continue;
+    }
+    $nom = trim((string) ($livraison->get('field_livreur_nom')->value ?? ''));
+    if ($nom === '') {
+      continue;
+    }
+    $key = mb_strtolower($nom);
+    if (!isset($by_name[$key])) {
+      $found = \Drupal::entityQuery('node')->accessCheck(FALSE)->condition('type', 'livreur')->condition('title', $nom)->range(0, 1)->execute();
+      if ($found) {
+        $by_name[$key] = (int) reset($found);
+      }
+      else {
+        $livreur = Node::create([
+          'type' => 'livreur',
+          'title' => $nom,
+          'status' => 1,
+          'field_livreur_telephone' => (string) ($livraison->get('field_livreur_telephone')->value ?? ''),
+          'field_livreur_actif' => 1,
+        ]);
+        $livreur->save();
+        $by_name[$key] = (int) $livreur->id();
+      }
+    }
+    $livraison->set('field_livreur', $by_name[$key]);
+    $livraison->save();
+    $linked++;
+  }
+
+  drupal_flush_all_caches();
+  return t('Type livreur prêt ; @n livraison(s) reliée(s) à un livreur.', ['@n' => $linked]);
+}
+
+/**
+ * Frais de livraison (Ar) sur order_local et order_commande (étiquette colis).
+ */
+function mz_eroso_v2_update_10017() {
+  $storage = FieldStorageConfig::loadByName('node', 'field_frais_livraison');
+  if (!$storage) {
+    $storage = FieldStorageConfig::create([
+      'field_name' => 'field_frais_livraison',
+      'entity_type' => 'node',
+      'type' => 'integer',
+      'cardinality' => 1,
+    ]);
+    $storage->save();
+  }
+  $created = [];
+  $repo = \Drupal::service('entity_display.repository');
+  foreach (['order_local', 'order_commande'] as $bundle) {
+    if (!\Drupal::entityTypeManager()->getStorage('node_type')->load($bundle)) {
+      continue;
+    }
+    if (!FieldConfig::loadByName('node', $bundle, 'field_frais_livraison')) {
+      FieldConfig::create([
+        'field_storage' => $storage,
+        'bundle' => $bundle,
+        'label' => 'Frais de livraison',
+        'required' => FALSE,
+        'settings' => ['min' => 0, 'suffix' => ' Ar'],
+      ])->save();
+      $repo->getFormDisplay('node', $bundle, 'default')->setComponent('field_frais_livraison', ['type' => 'number', 'weight' => 20])->save();
+      $created[] = $bundle;
+    }
+  }
+  drupal_flush_all_caches();
+  return t('field_frais_livraison ajouté sur : @b', ['@b' => $created ? implode(', ', $created) : 'déjà présent']);
+}
+
+/**
+ * Infos étiquette colis sur order_local et order_commande : nom, contact, adresse.
+ */
+function mz_eroso_v2_update_10018() {
+  $fields = [
+    'field_colis_nom' => ['Étiquette : nom', 255],
+    'field_colis_contact' => ['Étiquette : contact', 64],
+    'field_colis_adresse' => ['Étiquette : adresse', 255],
+  ];
+  $repo = \Drupal::service('entity_display.repository');
+  $created = [];
+  foreach ($fields as $name => [$label, $max]) {
+    $storage = FieldStorageConfig::loadByName('node', $name);
+    if (!$storage) {
+      $storage = FieldStorageConfig::create([
+        'field_name' => $name,
+        'entity_type' => 'node',
+        'type' => 'string',
+        'settings' => ['max_length' => $max],
+        'cardinality' => 1,
+      ]);
+      $storage->save();
+    }
+    foreach (['order_local', 'order_commande'] as $bundle) {
+      if (!\Drupal::entityTypeManager()->getStorage('node_type')->load($bundle)) {
+        continue;
+      }
+      if (!FieldConfig::loadByName('node', $bundle, $name)) {
+        FieldConfig::create(['field_storage' => $storage, 'bundle' => $bundle, 'label' => $label, 'required' => FALSE])->save();
+        $repo->getFormDisplay('node', $bundle, 'default')->setComponent($name, ['type' => 'string_textfield', 'weight' => 21])->save();
+        $created[] = "$bundle.$name";
+      }
+    }
+  }
+  drupal_flush_all_caches();
+  return t('Champs étiquette ajoutés : @f', ['@f' => $created ? implode(', ', $created) : 'déjà présents']);
+}

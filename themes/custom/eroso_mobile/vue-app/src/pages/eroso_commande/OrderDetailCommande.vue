@@ -1007,6 +1007,11 @@ async function saveNotes() {
 }
 
 function goBack() {
+  // Opened from Eroso Livraison: stay in that space.
+  if (route.path.startsWith('/livraison')) {
+    router.push('/livraison/commandes');
+    return;
+  }
   router.push('/sur-commande/orders');
 }
 
