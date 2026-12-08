@@ -303,6 +303,11 @@ export function setOrderAvance({ space, nid, avance, note = '' }) {
   return api.post('api_solutions/api/v2/mz_eroso/caisse/avance', { space, nid, avance, note });
 }
 
+/** Statut d'une ligne de caisse : en_confirmation | payement_recue | cancel (cancel retire le montant de l'avance). */
+export function setCaisseStatus(nid, status) {
+  return api.post('api_solutions/api/v2/mz_eroso/caisse/status', { nid, status });
+}
+
 /** Mise à jour groupée notes / date de paiement. payload: { items, notes, notes_mode, date_paiement, clear_date_paiement } */
 export function bulkUpdateFinanceOrders(payload) {
   return api.post('api_solutions/api/v2/mz_eroso/finance/orders/bulk_update', payload);

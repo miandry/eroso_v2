@@ -640,6 +640,14 @@ mz_eroso_v2.api.caisse.avance:
     _access: 'TRUE'
   methods: [POST]
 
+mz_eroso_v2.api.caisse.status:
+  path: '/api_solutions/api/v2/mz_eroso/caisse/status'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\CaisseController::setStatus'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
 mz_eroso_v2.api.order.delete:
   path: '/api/v2/order/delete'
   defaults:

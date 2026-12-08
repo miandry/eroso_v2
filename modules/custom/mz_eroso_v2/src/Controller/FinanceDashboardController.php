@@ -131,6 +131,8 @@ class FinanceDashboardController extends ControllerBase {
    *   ?space=total|boutique|commande
    *   &client=texte (≥ 2 car.) : boutique → notes (field_info) ;
    *     sur commande → nom du client (field_client) ou notes.
+   *   &products=12,34 (optionnel) : commandes contenant au moins une ligne
+   *     de panier (field_carts → field_product_id) vers l'un de ces produits.
    *   &page=0&limit=30
    */
   public function orders(Request $request): JsonResponse {
@@ -141,19 +143,26 @@ class FinanceDashboardController extends ControllerBase {
     $space = (string) $request->query->get('space', 'total');
     $spaces = isset(self::SPACES[$space]) ? [$space] : array_keys(self::SPACES);
     $client = $this->clientParam($request);
+    $products = $this->productsParam($request);
     $limit = max(1, min(100, (int) $request->query->get('limit', 30)));
     $page = max(0, (int) $request->query->get('page', 0));
     $offset = $page * $limit;
 
     try {
+      // Paniers par espace contenant les produits filtrés (NULL = pas de filtre).
+      $cart_ids = [];
+      foreach (self::SPACES as $space_id => $def) {
+        $cart_ids[$space_id] = $products ? $this->cartIdsForProducts($def['cart_bundle'], $products) : NULL;
+      }
+
       $counts = [];
       foreach (self::SPACES as $space_id => $def) {
-        $counts[$space_id] = $this->countListOrders($def, $client);
+        $counts[$space_id] = $this->countListOrders($def, $client, $cart_ids[$space_id]);
       }
 
       $merged = [];
       foreach ($spaces as $space_id) {
-        foreach ($this->loadListOrders(self::SPACES[$space_id], $client, $offset + $limit) as $row) {
+        foreach ($this->loadListOrders(self::SPACES[$space_id], $client, $offset + $limit, $cart_ids[$space_id]) as $row) {
           $row['space'] = $space_id;
           $merged[] = $row;
         }
@@ -174,6 +183,7 @@ class FinanceDashboardController extends ControllerBase {
     return new JsonResponse([
       'status' => TRUE,
       'client' => $client,
+      'products' => $products ? $this->productSummaries($products) : [],
       'space' => count($spaces) === 1 ? $spaces[0] : 'total',
       'page' => $page,
       'limit' => $limit,
@@ -183,17 +193,35 @@ class FinanceDashboardController extends ControllerBase {
     ]);
   }
 
-  private function listQuery(array $def, string $client) {
+  /**
+   * Requête de base de la liste.
+   *
+   * @param array|null $cart_ids
+   *   NULL : pas de filtre produit ; sinon ids des paniers autorisés
+   *   (jamais vide : l'appelant court-circuite le cas « aucun panier »).
+   */
+  private function listQuery(array $def, string $client, ?array $cart_ids = NULL) {
     $db = \Drupal::database();
     $query = $db->select('node_field_data', 'n');
     $query->condition('n.type', $def['bundle']);
     $query->condition('n.default_langcode', 1);
     $this->applyClientFilter($query, 'n', $def, $client);
+    if ($cart_ids !== NULL) {
+      $by_cart = $db->select('node__field_carts', 'oc');
+      $by_cart->addField('oc', 'entity_id');
+      $by_cart->condition('oc.bundle', $def['bundle']);
+      $by_cart->condition('oc.deleted', 0);
+      $by_cart->condition('oc.field_carts_target_id', $cart_ids, 'IN');
+      $query->condition('n.nid', $by_cart, 'IN');
+    }
     return $query;
   }
 
-  private function countListOrders(array $def, string $client): int {
-    $query = $this->listQuery($def, $client);
+  private function countListOrders(array $def, string $client, ?array $cart_ids = NULL): int {
+    if ($cart_ids === []) {
+      return 0;
+    }
+    $query = $this->listQuery($def, $client, $cart_ids);
     $query->addExpression('COUNT(n.nid)', 'cnt');
     return (int) $query->execute()->fetchField();
   }
@@ -201,10 +229,13 @@ class FinanceDashboardController extends ControllerBase {
   /**
    * Commandes (plus récentes d'abord) avec total, statut, notes et client.
    */
-  private function loadListOrders(array $def, string $client, int $max): array {
+  private function loadListOrders(array $def, string $client, int $max, ?array $cart_ids = NULL): array {
+    if ($cart_ids === []) {
+      return [];
+    }
     $db = \Drupal::database();
     $schema = $db->schema();
-    $query = $this->listQuery($def, $client);
+    $query = $this->listQuery($def, $client, $cart_ids);
     $query->leftJoin('node__field_total', 't', 't.entity_id = n.nid AND t.deleted = 0');
     $query->leftJoin('node__' . $def['status_field'], 's', 's.entity_id = n.nid AND s.deleted = 0');
     $query->addField('n', 'nid');
@@ -648,6 +679,51 @@ class FinanceDashboardController extends ControllerBase {
       }
     }
     return $costs;
+  }
+
+  /**
+   * Ids produits (?products=1,2,3) : entiers positifs uniques, 50 max.
+   */
+  private function productsParam(Request $request): array {
+    $raw = $request->query->get('products', '');
+    $parts = is_array($raw) ? $raw : explode(',', (string) $raw);
+    $ids = [];
+    foreach ($parts as $part) {
+      $id = (int) trim((string) $part);
+      if ($id > 0) {
+        $ids[$id] = $id;
+      }
+    }
+    return array_slice(array_values($ids), 0, 50);
+  }
+
+  /**
+   * Ids des paniers du bundle donné dont field_product_id ∈ $product_ids.
+   */
+  private function cartIdsForProducts(string $cart_bundle, array $product_ids): array {
+    $ids = $this->entityTypeManager()->getStorage('node')->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('type', $cart_bundle)
+      ->condition('field_product_id', $product_ids, 'IN')
+      ->execute();
+    return array_values(array_map('intval', $ids));
+  }
+
+  /**
+   * Titre et catalogue des produits filtrés (pour l'affichage des puces).
+   */
+  private function productSummaries(array $product_ids): array {
+    $nodes = $this->entityTypeManager()->getStorage('node')->loadMultiple($product_ids);
+    $out = [];
+    foreach ($product_ids as $id) {
+      $node = $nodes[$id] ?? NULL;
+      $out[] = [
+        'nid' => $id,
+        'title' => $node ? (string) $node->label() : '',
+        'bundle' => $node ? $node->bundle() : '',
+      ];
+    }
+    return $out;
   }
 
   /**
