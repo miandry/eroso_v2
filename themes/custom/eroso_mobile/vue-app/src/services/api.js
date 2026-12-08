@@ -136,6 +136,11 @@ export function cancelOrderLocal(payload) {
   return api.post('/api/v2/order-local/cancel', payload);
 }
 
+/** Suppression définitive d'une commande (admin). space: boutique | commande */
+export function deleteOrder({ space, nid }) {
+  return api.post('/api/v2/order/delete', { space, nid });
+}
+
 // mz_eroso_v2 - update field_status_local (admin only)
 export function updateOrderLocalStatus(payload) {
   // payload example: { nid: 123, status: 'payer', token: '...' }

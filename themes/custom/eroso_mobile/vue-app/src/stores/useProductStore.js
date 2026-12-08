@@ -3,6 +3,13 @@ import { getLists, getCategories, saveItem, uploadFile, getDetail, indexProductI
 import { proxyImage } from '../services/image';
 import { serializeProductAttributes } from '../utils/productAttributes';
 
+/** Titre normalisé : minuscules, sans accents ni espaces/ponctuation. */
+export const normalizeProductTitle = (s) => String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '');
+
 export const useProductStore = defineStore('product', {
     state: () => ({
         products: [],
@@ -80,16 +87,11 @@ export const useProductStore = defineStore('product', {
 
                 // Strong duplicate check against database before create.
                 // Use title CONTAINS then compare exact (case-insensitive) client-side.
-                const duplicateParams = `filters[title][val]=${encodeURIComponent(normalizedTitle)}&filters[title][op]=CONTAINS&offset=20`;
-                const duplicateResponse = await getLists('node', bundle, duplicateParams);
-                const duplicateRows = duplicateResponse?.data?.rows || [];
-                const duplicate = duplicateRows.find((p) => {
-                    const title = (p?.title || '').toString().trim().toLowerCase();
-                    return title === normalizedTitle.toLowerCase();
-                });
-
-                if (duplicate) {
-                    return { success: false, message: `Le produit "${normalizedTitle}" existe déjà.` };
+                // Doublon dans la boutique OU dans le catalogue sur commande.
+                const duplicates = await this.findDuplicatesAcrossCatalogs(normalizedTitle);
+                if (duplicates.length) {
+                    const where = duplicates.map((d) => (d.bundle === 'product' ? 'boutique' : 'sur commande') + ` #${d.nid}`).join(', ');
+                    return { success: false, duplicates, message: `Le produit "${normalizedTitle}" existe déjà (${where}).` };
                 }
 
                 const payload = {
@@ -188,6 +190,29 @@ export const useProductStore = defineStore('product', {
                 console.error("Upload error:", err);
                 return { success: false };
             }
+        },
+        /**
+         * Produits portant le même nom en boutique ET en sur commande.
+         * Retourne [{ ...row, bundle }] (vide si aucun doublon).
+         */
+        async findDuplicatesAcrossCatalogs(name) {
+            const target = normalizeProductTitle(name);
+            if (!target) return [];
+            const out = [];
+            for (const bundle of ['product', 'product_commande']) {
+                try {
+                    const params = `filters[title][val]=${encodeURIComponent(String(name).trim())}&filters[title][op]=CONTAINS&offset=20`;
+                    const res = await getLists('node', bundle, params);
+                    (res?.data?.rows || []).forEach((row) => {
+                        if (normalizeProductTitle(row?.title) === target) {
+                            out.push({ ...row, nid: row.nid ?? row.id, bundle });
+                        }
+                    });
+                } catch (e) {
+                    console.warn('Duplicate check failed for', bundle, e);
+                }
+            }
+            return out;
         },
         async searchProducts(query, bundle = 'product') {
             if (!query || query.length < 2) return [];

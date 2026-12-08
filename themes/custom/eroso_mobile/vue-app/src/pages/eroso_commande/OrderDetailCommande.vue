@@ -360,6 +360,16 @@
             }}
           </p>
         </div>
+        <button
+          v-if="isAdmin"
+          type="button"
+          class="mt-4 w-full py-3 rounded-xl border border-red-300 text-red-700 font-semibold hover:bg-red-50 disabled:opacity-50 flex items-center justify-center gap-2"
+          :disabled="deletingOrder"
+          @click="deleteThisOrder"
+        >
+          <i :class="deletingOrder ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
+          {{ deletingOrder ? 'Suppression…' : 'Supprimer la commande' }}
+        </button>
       </template>
     </main>
 
@@ -462,7 +472,7 @@
 <script setup>
 import { ref, reactive, watch, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getDetail, saveItem, setOrderAvance, transferOrderCommandeToBoutique, updateOrderCommandeCartPrice } from '../../services/api';
+import { getDetail, saveItem, setOrderAvance, deleteOrder, transferOrderCommandeToBoutique, updateOrderCommandeCartPrice } from '../../services/api';
 import { proxyImage } from '../../services/image';
 import {
   normalizeOrderRow,
@@ -1086,6 +1096,22 @@ async function saveNotes() {
       e.response?.data?.message || e.message || 'Erreur réseau.';
   } finally {
     savingNotes.value = false;
+  }
+}
+
+const deletingOrder = ref(false);
+async function deleteThisOrder() {
+  if (!order.value || deletingOrder.value) return;
+  if (!window.confirm(`Supprimer définitivement la commande #${order.value.nid} ?\nLes lignes et les mouvements de caisse liés seront supprimés. Action irréversible.`)) return;
+  deletingOrder.value = true;
+  try {
+    const res = await deleteOrder({ space: 'commande', nid: order.value.nid });
+    if (res?.data?.status !== true) throw new Error(res?.data?.message || 'Erreur lors de la suppression.');
+    goBack();
+  } catch (e) {
+    alert(e?.response?.data?.message || e?.message || 'Erreur lors de la suppression.');
+  } finally {
+    deletingOrder.value = false;
   }
 }
 
