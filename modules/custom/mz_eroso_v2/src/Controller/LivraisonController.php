@@ -12,8 +12,8 @@ use Symfony\Component\HttpFoundation\Request;
  * livreur, téléphone, nombre de colis, notes, commandes liées).
  *
  * GET  /api_solutions/api/v2/mz_eroso/livraison/orders
- *        ?space=total|boutique|commande&etape=a_envoyer|en_cours|all
- *        &search=texte (≥ 2 car.)&page=0&limit=30
+ *        ?space=total|boutique|commande&etape=a_envoyer|en_cours|all|tous
+ *        &statut=valeur_machine&search=texte (≥ 2 car.)&page=0&limit=30
  * POST /api_solutions/api/v2/mz_eroso/livraison/create
  *        {items:[{space,nid}], livreur_nom, livreur_telephone,
  *         nombre_colis, notes}
@@ -31,7 +31,7 @@ class LivraisonController extends ControllerBase {
         'a_envoyer' => ['sortie', 'en_cours'],
         'en_cours' => ['envoi_livreur', 'en_livraison'],
       ],
-      'aliases' => ['en_cours' => 'sortie', 'en_livraison' => 'envoi_livreur'],
+      'aliases' => ['en_cours' => 'sortie', 'en_livraison' => 'envoi_livreur', 'payer' => 'livre_p', 'no_payer' => 'livre_np'],
       // Statut posé quand la commande est remise au livreur.
       'livraison_status' => 'envoi_livreur',
     ],
@@ -48,7 +48,7 @@ class LivraisonController extends ControllerBase {
   ];
 
   /**
-   * Liste fusionnée des commandes à livrer / en livraison.
+   * Liste fusionnée des commandes boutique et sur commande.
    */
   public function orders(Request $request): JsonResponse {
     if ($denied = $this->denyUnlessStaff($request)) {
@@ -58,11 +58,12 @@ class LivraisonController extends ControllerBase {
     $space = (string) $request->query->get('space', 'total');
     $spaces = isset(self::SPACES[$space]) ? [$space] : array_keys(self::SPACES);
     $etape = (string) $request->query->get('etape', 'a_envoyer');
-    if (!in_array($etape, ['a_envoyer', 'en_cours', 'all'], TRUE)) {
+    if (!in_array($etape, ['a_envoyer', 'en_cours', 'all', 'tous'], TRUE)) {
       $etape = 'a_envoyer';
     }
+    $statut = (string) $request->query->get('statut', '');
     $search = trim((string) $request->query->get('search', ''));
-    if (mb_strlen($search) < 2) {
+    if (mb_strlen($search) < 2 && !ctype_digit($search)) {
       $search = '';
     }
     $limit = max(1, min(100, (int) $request->query->get('limit', 30)));
@@ -72,16 +73,16 @@ class LivraisonController extends ControllerBase {
     try {
       $counts = [];
       foreach (self::SPACES as $space_id => $def) {
-        $counts[$space_id] = $this->countOrders($def, $etape, $search);
+        $counts[$space_id] = $this->countOrders($def, $etape, $search, $statut);
       }
       $merged = [];
       foreach ($spaces as $space_id) {
-        foreach ($this->loadOrders(self::SPACES[$space_id], $etape, $search, $offset + $limit) as $row) {
+        foreach ($this->loadOrders(self::SPACES[$space_id], $etape, $search, $statut, $offset + $limit) as $row) {
           $row['space'] = $space_id;
           $merged[] = $row;
         }
       }
-      usort($merged, static fn ($a, $b) => [$b['created'], $b['nid']] <=> [$a['created'], $a['nid']]);
+      usort($merged, static fn ($a, $b) => [$b['changed'], $b['nid']] <=> [$a['changed'], $a['nid']]);
       $rows = array_slice($merged, $offset, $limit);
       $this->attachLastLivraison($rows);
     }
@@ -325,21 +326,8 @@ class LivraisonController extends ControllerBase {
       $order_nids[(int) $nid] = TRUE;
     }
 
-    // Nom de produit : titre de la ligne panier ou du produit référencé.
-    if ($schema->tableExists('node__field_carts')) {
-      $q = $db->select('node__field_carts', 'oc');
-      $q->innerJoin('node_field_data', 'c', 'c.nid = oc.field_carts_target_id AND c.default_langcode = 1');
-      $q->condition('oc.deleted', 0);
-      $q->condition('oc.bundle', ['order_local', 'order_commande'], 'IN');
-      $or = $q->orConditionGroup()->condition('c.title', $like, 'LIKE');
-      if ($schema->tableExists('node__field_product_id')) {
-        $q->leftJoin('node__field_product_id', 'pi', 'pi.entity_id = c.nid AND pi.deleted = 0');
-        $q->leftJoin('node_field_data', 'p', 'p.nid = pi.field_product_id_target_id AND p.default_langcode = 1');
-        $or->condition('p.title', $like, 'LIKE');
-      }
-      $q->condition($or);
-      $q->addField('oc', 'entity_id');
-      foreach ($q->execute()->fetchCol() as $nid) {
+    if ($matches = $this->ordersMatchingProduct($like, ['order_local', 'order_commande'])) {
+      foreach ($matches->execute()->fetchCol() as $nid) {
         $order_nids[(int) $nid] = TRUE;
       }
     }
@@ -354,6 +342,31 @@ class LivraisonController extends ControllerBase {
       }
     }
     return array_keys($nids);
+  }
+
+  private function ordersMatchingProduct(string $like, array $bundles): ?\Drupal\Core\Database\Query\SelectInterface {
+    $db = \Drupal::database();
+    $schema = $db->schema();
+    if (!$schema->tableExists('node__field_carts')) {
+      return NULL;
+    }
+    $q = $db->select('node__field_carts', 'oc');
+    $q->innerJoin('node_field_data', 'c', 'c.nid = oc.field_carts_target_id AND c.default_langcode = 1');
+    $q->condition('oc.deleted', 0);
+    $q->condition('oc.bundle', $bundles, 'IN');
+    $or = $q->orConditionGroup()->condition('c.title', $like, 'LIKE');
+    if ($schema->tableExists('node__field_product_id')) {
+      $q->leftJoin('node__field_product_id', 'pi', 'pi.entity_id = c.nid AND pi.deleted = 0');
+      $q->leftJoin('node_field_data', 'p', 'p.nid = pi.field_product_id_target_id AND p.default_langcode = 1');
+      $or->condition('p.title', $like, 'LIKE');
+      if ($schema->tableExists('node__field_sku')) {
+        $q->leftJoin('node__field_sku', 'sku', 'sku.entity_id = p.nid AND sku.deleted = 0');
+        $or->condition('sku.field_sku_value', $like, 'LIKE');
+      }
+    }
+    $q->condition($or);
+    $q->addField('oc', 'entity_id');
+    return $q;
   }
 
   private function livraisonSummary($node, bool $with_orders = FALSE): array {
@@ -429,20 +442,29 @@ class LivraisonController extends ControllerBase {
     return $def['etapes'][$etape];
   }
 
-  private function baseQuery(array $def, string $etape, string $search) {
+  private function baseQuery(array $def, string $etape, string $search, string $statut) {
     $db = \Drupal::database();
     $query = $db->select('node_field_data', 'n');
     $query->condition('n.type', $def['bundle']);
     $query->condition('n.default_langcode', 1);
-    $query->innerJoin('node__' . $def['status_field'], 's', 's.entity_id = n.nid AND s.deleted = 0');
-    $query->condition('s.' . $def['status_field'] . '_value', $this->statusesFor($def, $etape), 'IN');
+    $query->leftJoin('node__' . $def['status_field'], 's', 's.entity_id = n.nid AND s.deleted = 0 AND s.delta = 0');
+    $status_column = 's.' . $def['status_field'] . '_value';
+    if ($etape !== 'tous') {
+      $query->condition($status_column, $this->statusesFor($def, $etape), 'IN');
+    }
+    if ($statut === 'sans_statut') {
+      $query->condition($query->orConditionGroup()->isNull($status_column)->condition($status_column, ''));
+    }
+    elseif ($statut !== '') {
+      $query->condition($status_column, [$statut, ...array_keys($def['aliases'], $statut, TRUE)], 'IN');
+    }
 
     $schema = $db->schema();
     $has_info = $schema->tableExists('node__field_info');
     if ($has_info) {
       $query->leftJoin('node__field_info', 'fi', 'fi.entity_id = n.nid AND fi.deleted = 0');
     }
-    $has_client = $def['bundle'] === 'order_commande' && $schema->tableExists('node__field_client');
+    $has_client = $schema->tableExists('node__field_client');
     if ($has_client) {
       $query->leftJoin('node__field_client', 'fc', 'fc.entity_id = n.nid AND fc.deleted = 0');
       $query->leftJoin('node_field_data', 'cn', 'cn.nid = fc.field_client_target_id AND cn.default_langcode = 1');
@@ -456,26 +478,31 @@ class LivraisonController extends ControllerBase {
       if ($has_client) {
         $or->condition('cn.title', $like, 'LIKE');
       }
-      if (ctype_digit($search)) {
-        $or->condition('n.nid', (int) $search);
+      $number = str_starts_with($search, '#') ? ltrim(substr($search, 1)) : $search;
+      if (ctype_digit($number)) {
+        $or->condition('n.nid', (int) $number);
+      }
+      if ($matches = $this->ordersMatchingProduct($like, [$def['bundle']])) {
+        $or->condition('n.nid', $matches, 'IN');
       }
       $query->condition($or);
     }
     return [$query, $has_info, $has_client];
   }
 
-  private function countOrders(array $def, string $etape, string $search): int {
-    [$query] = $this->baseQuery($def, $etape, $search);
+  private function countOrders(array $def, string $etape, string $search, string $statut): int {
+    [$query] = $this->baseQuery($def, $etape, $search, $statut);
     $query->addExpression('COUNT(DISTINCT n.nid)', 'cnt');
     return (int) $query->execute()->fetchField();
   }
 
-  private function loadOrders(array $def, string $etape, string $search, int $max): array {
-    [$query, $has_info, $has_client] = $this->baseQuery($def, $etape, $search);
+  private function loadOrders(array $def, string $etape, string $search, string $statut, int $max): array {
+    [$query, $has_info, $has_client] = $this->baseQuery($def, $etape, $search, $statut);
     $query->leftJoin('node__field_total', 't', 't.entity_id = n.nid AND t.deleted = 0');
     $query->addField('n', 'nid');
     $query->addField('n', 'title');
     $query->addField('n', 'created');
+    $query->addField('n', 'changed');
     $query->addField('t', 'field_total_value', 'total');
     $query->addField('s', $def['status_field'] . '_value', 'status');
     if ($has_info) {
@@ -484,7 +511,7 @@ class LivraisonController extends ControllerBase {
     if ($has_client) {
       $query->addField('cn', 'title', 'client_name');
     }
-    $query->orderBy('n.created', 'DESC');
+    $query->orderBy('n.changed', 'DESC');
     $query->orderBy('n.nid', 'DESC');
     $query->range(0, $max);
 
@@ -501,6 +528,7 @@ class LivraisonController extends ControllerBase {
         'nid' => $nid,
         'title' => (string) ($row->title ?? ''),
         'created' => (int) $row->created,
+        'changed' => (int) $row->changed,
         'total' => (float) ($row->total ?? 0),
         'status' => $def['aliases'][$status] ?? $status,
         'notes' => isset($row->notes) ? (string) $row->notes : '',

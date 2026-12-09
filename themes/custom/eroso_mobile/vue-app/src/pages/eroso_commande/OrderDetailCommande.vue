@@ -179,7 +179,55 @@
                     <span class="min-w-0 break-words">{{ line.productTitle || line.title }}</span>
                   </span>
                   <span class="tabular-nums text-gray-500 text-right whitespace-nowrap">
-                    {{ line.qty != null ? `×${line.qty}` : '' }}
+                    <form
+                      v-if="qtyEditCart != null && qtyEditCart === lineCartNid(line)"
+                      class="inline-flex items-center gap-1"
+                      @submit.prevent="saveLineQty(line)"
+                      @keyup.esc="cancelQtyEdit"
+                    >
+                      <input
+                        v-model="qtyDraft"
+                        type="number"
+                        min="1"
+                        step="1"
+                        inputmode="numeric"
+                        class="w-14 rounded-md border border-indigo-300 px-1.5 py-0.5 text-base sm:text-xs text-gray-900 text-right focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                        :disabled="savingQty"
+                        aria-label="Quantité"
+                      />
+                      <button
+                        type="submit"
+                        class="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        :disabled="savingQty"
+                        title="Enregistrer la quantité"
+                      >
+                        <i v-if="savingQty" class="ri-loader-4-line animate-spin"></i>
+                        <template v-else>OK</template>
+                      </button>
+                      <button
+                        type="button"
+                        class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-600 hover:bg-gray-200 disabled:opacity-50"
+                        :disabled="savingQty"
+                        title="Annuler"
+                        @click="cancelQtyEdit"
+                      >
+                        <i class="ri-close-line"></i>
+                      </button>
+                    </form>
+                    <template v-else>
+                      {{ line.qty != null ? `×${line.qty}` : '' }}
+                      <button
+                        v-if="canEditLinePrice && lineCartNid(line)"
+                        type="button"
+                        class="ml-0.5 inline-flex items-center gap-0.5 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                        title="Modifier la quantité"
+                        :disabled="savingQty"
+                        @click="startQtyEdit(line)"
+                      >
+                        <i class="ri-pencil-line text-xs"></i>
+                        Qté
+                      </button>
+                    </template>
                   </span>
                   <span class="font-semibold text-gray-900 tabular-nums text-right whitespace-nowrap inline-flex items-center gap-1 justify-end">
                     <template v-if="line.lineTotal != null">{{ formatPrice(line.lineTotal) }} Ar</template>
@@ -196,6 +244,12 @@
                   </span>
                 </div>
               </div>
+              <p
+                v-if="qtyError && qtyErrorCart === lineCartNid(line)"
+                class="mt-1 ml-[4.25rem] text-xs text-red-600"
+              >
+                {{ qtyError }}
+              </p>
               <div class="mt-1.5 ml-[4.25rem] flex flex-wrap items-center gap-2">
                 <span
                   :class="[
@@ -472,7 +526,15 @@
 <script setup>
 import { ref, reactive, watch, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getDetail, saveItem, setOrderAvance, deleteOrder, transferOrderCommandeToBoutique, updateOrderCommandeCartPrice } from '../../services/api';
+import {
+  getDetail,
+  saveItem,
+  setOrderAvance,
+  deleteOrder,
+  transferOrderCommandeToBoutique,
+  updateOrderCommandeCartPrice,
+  updateOrderCommandeCartQuantity,
+} from '../../services/api';
 import { proxyImage } from '../../services/image';
 import {
   normalizeOrderRow,
@@ -998,6 +1060,70 @@ function openPriceEditModal(line) {
   const purchase = linePurchasePrice(line);
   purchaseDraft.value = purchase != null ? String(purchase) : '';
   priceError.value = '';
+}
+
+// Édition de la quantité d'une ligne (inline).
+const qtyEditCart = ref(null);
+const qtyDraft = ref('');
+const savingQty = ref(false);
+const qtyError = ref('');
+const qtyErrorCart = ref(null);
+
+function startQtyEdit(line) {
+  const cartNid = lineCartNid(line);
+  if (!canEditLinePrice.value || cartNid == null || savingQty.value) return;
+  qtyEditCart.value = cartNid;
+  qtyDraft.value = String(Number(line.qty) || 1);
+  qtyError.value = '';
+  qtyErrorCart.value = null;
+}
+
+function cancelQtyEdit() {
+  if (savingQty.value) return;
+  qtyEditCart.value = null;
+  qtyDraft.value = '';
+}
+
+async function saveLineQty(line) {
+  const cartNid = lineCartNid(line);
+  if (!canEditLinePrice.value || cartNid == null || !order.value || savingQty.value) return;
+  const qty = Number(String(qtyDraft.value).trim());
+  qtyErrorCart.value = cartNid;
+  if (!Number.isInteger(qty) || qty < 1) {
+    qtyError.value = 'La quantité doit être un nombre entier ≥ 1.';
+    return;
+  }
+  if (qty === Number(line.qty)) {
+    qtyEditCart.value = null;
+    qtyError.value = '';
+    return;
+  }
+  savingQty.value = true;
+  qtyError.value = '';
+  try {
+    const res = await updateOrderCommandeCartQuantity({
+      order_nid: order.value.nid,
+      cart_nid: cartNid,
+      quantite: qty,
+    });
+    const data = res?.data;
+    if (!data?.status) throw new Error(data?.message || 'Échec de la mise à jour de la quantité.');
+    line.qty = Number(data.quantite ?? qty);
+    if (data.prix_unitaire != null) line.unitPrice = Number(data.prix_unitaire);
+    if (data.field_total != null) line.lineTotal = Number(data.field_total);
+    if (data.title) line.title = data.title;
+    if (data.order_total != null) order.value.total = Number(data.order_total);
+    // La quantité transférable par défaut suit la nouvelle quantité.
+    if (transferQuantities[cartNid] != null) {
+      transferQuantities[cartNid] = Math.min(Number(transferQuantities[cartNid]) || 1, line.qty);
+    }
+    qtyEditCart.value = null;
+    qtyDraft.value = '';
+  } catch (e) {
+    qtyError.value = e.response?.data?.message || e.message || 'Erreur réseau.';
+  } finally {
+    savingQty.value = false;
+  }
 }
 
 function closePriceEditModal() {

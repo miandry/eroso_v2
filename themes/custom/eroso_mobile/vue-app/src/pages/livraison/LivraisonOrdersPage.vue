@@ -7,7 +7,7 @@
             <i class="ri-menu-2-line ri-lg"></i>
           </button>
           <h1 class="text-lg font-semibold text-gray-900 truncate leading-tight">
-            {{ view === 'historique' ? 'Livraisons' : 'Commandes à livrer' }}
+            {{ view === 'historique' ? 'Livraisons' : 'Commandes' }}
             <span class="text-gray-400">({{ view === 'historique' ? histTotal : total }})</span>
           </h1>
         </div>
@@ -44,7 +44,7 @@
         <input
           v-model="searchQuery"
           type="search"
-          placeholder="Titre, notes, client, n° (boutique et sur commande)…"
+          placeholder="Commande, client, notes, produit ou SKU…"
           class="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
         />
       </div>
@@ -66,13 +66,18 @@
           </button>
         </div>
         <select
-          v-model="etape"
+          v-model="statusFilter"
+          aria-label="Filtrer par statut"
           class="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white text-gray-700"
           @change="fetchRows(false)"
         >
-          <option v-for="e in etapes" :key="e.id" :value="e.id">{{ e.label }}</option>
+          <option value="">Tous les statuts</option>
+          <option value="etape:a_envoyer">À envoyer</option>
+          <option value="etape:en_cours">Chez le livreur</option>
+          <option v-for="(label, value) in statusOptions" :key="value" :value="value">{{ label }}</option>
+          <option value="sans_statut">Sans statut</option>
         </select>
-        <label v-if="rows.length" class="ml-auto flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+        <label v-if="dispatchableRows.length" class="ml-auto flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
           <input type="checkbox" class="w-4 h-4 accent-sky-600" :checked="allVisibleSelected" @change="toggleAllVisible" />
           Tout sélectionner
         </label>
@@ -97,12 +102,13 @@
           v-for="row in rows"
           :key="keyOf(row)"
           :class="[
-            'bg-white border rounded-2xl shadow-sm p-4 cursor-pointer flex gap-3',
+            'bg-white border rounded-2xl shadow-sm p-4 flex gap-3',
+            canDispatch(row) && 'cursor-pointer',
             isSelected(row) ? 'border-sky-400 ring-2 ring-sky-100' : 'border-gray-100 hover:border-sky-200',
           ]"
           @click="toggleRow(row)"
         >
-          <label class="pt-0.5 -m-2 p-2 shrink-0 cursor-pointer" @click.stop>
+          <label v-if="canDispatch(row)" class="pt-0.5 -m-2 p-2 shrink-0 cursor-pointer" @click.stop>
             <input type="checkbox" class="w-5 h-5 accent-sky-600" :checked="isSelected(row)" @change="toggleRow(row)" />
           </label>
           <div class="min-w-0 flex-1">
@@ -131,7 +137,7 @@
             </p>
             <p v-if="row.notes" class="text-xs text-gray-500 mt-0.5 line-clamp-3 break-words whitespace-pre-line">{{ row.notes }}</p>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-gray-400">
-              <span>{{ formatDateTime(row.created) }}</span>
+              <span>Modifiée le {{ formatDateTime(row.changed ?? row.created) }}</span>
               <span v-if="row.livraison" class="text-sky-700 font-semibold">
                 <i class="ri-truck-line"></i> {{ row.livraison.livreur_nom }}
                 <template v-if="row.livraison.livreur_telephone"> · {{ row.livraison.livreur_telephone }}</template>
@@ -346,7 +352,7 @@ import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/order
 import { getUserRoles } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
-// Route : /livraison/commandes?space=total|boutique|commande&etape=a_envoyer|en_cours|all&vue=historique
+// Route : /livraison/commandes?space=total|boutique|commande&etape=a_envoyer|en_cours&statut=valeur_machine&vue=historique
 const route = useRoute();
 const router = useRouter();
 const uiStore = useUIStore();
@@ -361,13 +367,9 @@ const tabs = [
   { id: 'boutique', label: 'Boutique', activeText: 'text-emerald-700' },
   { id: 'commande', label: 'Sur commande', activeText: 'text-indigo-700' },
 ];
-const etapes = [
-  { id: 'a_envoyer', label: 'À envoyer' },
-  { id: 'en_cours', label: 'Chez le livreur' },
-  { id: 'all', label: 'Tout' },
-];
 const BOUTIQUE_STATUS_LABELS = {
   sortie: 'Sortie',
+  avance_payer: 'Avance payée',
   envoi_livreur: 'Envoi livreur',
   livre_np: 'Livré non payé',
   livre_p: 'Livré payé',
@@ -380,7 +382,18 @@ const canEdit = roles.includes('administrator') || roles.includes('content_edito
 const q = route.query;
 const view = ref(q.vue === 'historique' ? 'historique' : 'commandes');
 const tab = ref(tabs.some((t) => t.id === q.space) ? q.space : 'total');
-const etape = ref(etapes.some((e) => e.id === q.etape) ? q.etape : 'a_envoyer');
+const allStatusLabels = { ...COMMANDE_STATUS_LABELS, ...BOUTIQUE_STATUS_LABELS };
+const statusFilter = ref('');
+if (q.statut === 'sans_statut' || (typeof q.statut === 'string' && Object.hasOwn(allStatusLabels, q.statut))) {
+  statusFilter.value = q.statut;
+} else if (q.etape === 'a_envoyer' || q.etape === 'en_cours') {
+  statusFilter.value = `etape:${q.etape}`;
+}
+const statusOptions = computed(() => ({
+  total: allStatusLabels,
+  boutique: BOUTIQUE_STATUS_LABELS,
+  commande: COMMANDE_STATUS_LABELS,
+})[tab.value]);
 const searchQuery = ref(typeof q.search === 'string' ? q.search : '');
 
 const rows = ref([]);
@@ -432,7 +445,12 @@ const selectedItems = computed(() => [...selected.value.values()]);
 const selectedBoutique = computed(() => selectedItems.value.filter((r) => r.space === 'boutique'));
 const selectedCommande = computed(() => selectedItems.value.filter((r) => r.space === 'commande'));
 const selectedTotal = computed(() => selectedItems.value.reduce((s, r) => s + (Number(r.total) || 0), 0));
-const allVisibleSelected = computed(() => rows.value.length > 0 && rows.value.every((r) => selected.value.has(keyOf(r))));
+const dispatchableRows = computed(() => rows.value.filter(canDispatch));
+const allVisibleSelected = computed(() => dispatchableRows.value.length > 0 && dispatchableRows.value.every(isSelected));
+
+function canDispatch(row) {
+  return row.status === (row.space === 'boutique' ? 'sortie' : 'recue_a_mada');
+}
 
 function keyOf(row) {
   return `${row.space}-${row.nid}`;
@@ -441,6 +459,7 @@ function isSelected(row) {
   return selected.value.has(keyOf(row));
 }
 function toggleRow(row) {
+  if (!canDispatch(row)) return;
   const next = new Map(selected.value);
   const k = keyOf(row);
   if (next.has(k)) next.delete(k);
@@ -449,8 +468,8 @@ function toggleRow(row) {
 }
 function toggleAllVisible() {
   const next = new Map(selected.value);
-  if (allVisibleSelected.value) rows.value.forEach((r) => next.delete(keyOf(r)));
-  else rows.value.forEach((r) => next.set(keyOf(r), r));
+  if (allVisibleSelected.value) dispatchableRows.value.forEach((r) => next.delete(keyOf(r)));
+  else dispatchableRows.value.forEach((r) => next.set(keyOf(r), r));
   selected.value = next;
 }
 function clearSelection() {
@@ -459,7 +478,7 @@ function clearSelection() {
 
 function searchParam() {
   const s = searchQuery.value.trim();
-  return s.length >= 2 ? s : '';
+  return s.length >= 2 || /^\d$/.test(s) ? s : '';
 }
 
 function histSearchParam() {
@@ -471,13 +490,17 @@ function syncUrl() {
   const query = {};
   if (view.value === 'historique') query.vue = 'historique';
   if (tab.value !== 'total') query.space = tab.value;
-  if (etape.value !== 'a_envoyer') query.etape = etape.value;
+  if (statusFilter.value.startsWith('etape:')) query.etape = statusFilter.value.slice(6);
+  else if (statusFilter.value) query.statut = statusFilter.value;
   if (searchParam()) query.search = searchParam();
   if (view.value === 'historique' && histSearchParam()) query.hsearch = histSearchParam();
   router.replace({ path: route.path, query });
 }
 
 async function fetchRows(append = false) {
+  if (append && searchTimer !== null) return;
+  clearTimeout(searchTimer);
+  searchTimer = null;
   const id = ++requestId;
   if (append) loadingMore.value = true;
   else {
@@ -487,7 +510,9 @@ async function fetchRows(append = false) {
   error.value = '';
   const nextPage = append ? page.value + 1 : 0;
   try {
-    const params = { space: tab.value, etape: etape.value, page: nextPage, limit: PAGE_SIZE };
+    const params = { space: tab.value, etape: 'tous', page: nextPage, limit: PAGE_SIZE };
+    if (statusFilter.value.startsWith('etape:')) params.etape = statusFilter.value.slice(6);
+    else if (statusFilter.value) params.statut = statusFilter.value;
     if (searchParam()) params.search = searchParam();
     const res = await getLivraisonOrders(params);
     if (id !== requestId) return;
@@ -550,6 +575,9 @@ function setView(id) {
 function setTab(id) {
   if (tab.value === id) return;
   tab.value = id;
+  if (Object.hasOwn(allStatusLabels, statusFilter.value) && !Object.hasOwn(statusOptions.value, statusFilter.value)) {
+    statusFilter.value = '';
+  }
   fetchRows(false);
 }
 
@@ -631,10 +659,12 @@ function formatDateTime(ts) {
   });
 }
 
-watch(searchQuery, (now, prev) => {
-  if (searchTimer) clearTimeout(searchTimer);
-  if (now.trim().length < 2 && (prev || '').trim().length < 2) return;
-  searchTimer = setTimeout(() => fetchRows(false), 400);
+watch(searchParam, () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    if (view.value === 'commandes') fetchRows(false);
+  }, 400);
 });
 
 watch(histSearch, (now, prev) => {

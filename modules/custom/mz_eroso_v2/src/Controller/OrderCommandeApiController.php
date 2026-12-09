@@ -441,6 +441,165 @@ class OrderCommandeApiController extends ControllerBase {
   }
 
   /**
+   * Met à jour la quantité d'une ligne cart_commande (admin / content_editor).
+   * Recalcule le total ligne (prix unitaire × qté) et le total order_commande.
+   *
+   * POST JSON: order_nid, cart_nid, quantite (entier ≥ 1), token?
+   */
+  public function updateCartQuantity(Request $request) {
+    if ($request->getMethod() !== 'POST') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'POST required'], 405);
+    }
+
+    $body = json_decode($request->getContent(), TRUE);
+    if (empty($body) || empty($body['order_nid']) || empty($body['cart_nid']) || !isset($body['quantite'])) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'order_nid, cart_nid et quantite sont requis',
+      ], 400);
+    }
+
+    $user = $this->authenticateTransferRequest($request, $body);
+    if (!$user) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Non autorisé'], 401);
+    }
+    $roles = $user->getRoles();
+    if (!in_array('administrator', $roles, TRUE) && !in_array('content_editor', $roles, TRUE)) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Accès non autorisé pour modifier la quantité.',
+      ], 403);
+    }
+
+    $raw_qty = $body['quantite'];
+    if (!is_numeric($raw_qty) || (float) $raw_qty != (int) $raw_qty || (int) $raw_qty < 1) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'La quantité doit être un nombre entier supérieur ou égal à 1.',
+      ], 422);
+    }
+    $quantity = (int) $raw_qty;
+
+    $order = Node::load((int) $body['order_nid']);
+    if (!$order || $order->bundle() !== 'order_commande') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Commande introuvable'], 404);
+    }
+    $order_status = $order->hasField('field_status_commande')
+      ? (string) ($order->get('field_status_commande')->value ?? '')
+      : '';
+    if ($order_status === 'annuler') {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Commande annulée : édition impossible.',
+      ], 422);
+    }
+
+    $cart_nid = (int) $body['cart_nid'];
+    $cart = Node::load($cart_nid);
+    if (!$cart || $cart->bundle() !== 'cart_commande') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Ligne panier introuvable'], 404);
+    }
+    $cart_ids = [];
+    if ($order->hasField('field_carts')) {
+      foreach ($order->get('field_carts') as $ref) {
+        $target = (int) ($ref->target_id ?? 0);
+        if ($target > 0) {
+          $cart_ids[] = $target;
+        }
+      }
+    }
+    if (!in_array($cart_nid, $cart_ids, TRUE)) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Cette ligne n’appartient pas à la commande spécifiée.',
+      ], 422);
+    }
+
+    $old_qty = $cart->hasField('field_quantite')
+      ? max(1, (int) ($cart->get('field_quantite')->value ?? 1))
+      : 1;
+    $old_line_total = $cart->hasField('field_total') ? (float) ($cart->get('field_total')->value ?? 0) : 0.0;
+
+    // Prix unitaire : field_prix_unitaire, sinon field_price, sinon total / qté.
+    $unit = NULL;
+    foreach (['field_prix_unitaire', 'field_price'] as $field) {
+      if ($cart->hasField($field) && !$cart->get($field)->isEmpty()) {
+        $unit = (float) $cart->get($field)->value;
+        break;
+      }
+    }
+    if ($unit === NULL) {
+      $unit = $old_line_total / $old_qty;
+    }
+    $line_total = $unit * $quantity;
+
+    // Refuser si le nouveau total passe sous l'avance déjà versée.
+    $current_total = $order->hasField('field_total') ? (float) ($order->get('field_total')->value ?? 0) : 0.0;
+    $new_order_total = $current_total - $old_line_total + $line_total;
+    $avance = $order->hasField('field_avance') ? (float) ($order->get('field_avance')->value ?? 0) : 0.0;
+    if ($avance > 0 && $new_order_total < $avance) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => sprintf(
+          'Impossible : le nouveau total (%s Ar) serait inférieur à l’avance déjà versée (%s Ar). Modifiez d’abord l’avance.',
+          number_format($new_order_total, 0, ',', ' '),
+          number_format($avance, 0, ',', ' ')
+        ),
+      ], 422);
+    }
+
+    try {
+      if ($cart->hasField('field_quantite')) {
+        $cart->set('field_quantite', $quantity);
+      }
+      if ($cart->hasField('field_total')) {
+        $cart->set('field_total', $line_total);
+      }
+      $title = (string) $cart->getTitle();
+      if (preg_match('/\sx\d+$/', $title)) {
+        $cart->setTitle(preg_replace('/\sx\d+$/', ' x' . $quantity, $title));
+      }
+      $this->saveNodeRevision(
+        $cart,
+        'API order_commande : quantité ligne #' . $cart_nid . ' ' . $old_qty . ' → ' . $quantity,
+        (int) $user->id(),
+      );
+
+      $this->recomputeOrderCommandeTotal($order);
+      $order_total = $order->hasField('field_total')
+        ? (float) ($order->get('field_total')->value ?? 0)
+        : $line_total;
+      if ($avance > 0 && $order_total < $avance) {
+        throw new \RuntimeException('total inférieur à l’avance après recalcul');
+      }
+      $this->saveNodeRevision(
+        $order,
+        'API order_commande : recalcul total #' . $order->id() . ' → ' . $order_total . ' Ar (quantité ligne #' . $cart_nid . ')',
+        (int) $user->id(),
+      );
+    }
+    catch (\Exception $e) {
+      \Drupal::logger('mz_eroso_v2')->error('Update order_commande cart quantity: @msg', ['@msg' => $e->getMessage()]);
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Erreur serveur: ' . $e->getMessage(),
+      ], 500);
+    }
+
+    return new JsonResponse([
+      'status' => TRUE,
+      'message' => 'Quantité mise à jour.',
+      'cart_nid' => $cart_nid,
+      'order_nid' => (int) $order->id(),
+      'quantite' => $quantity,
+      'prix_unitaire' => $unit,
+      'field_total' => $line_total,
+      'order_total' => $order_total,
+      'title' => (string) $cart->getTitle(),
+    ]);
+  }
+
+  /**
    * Transfère des lignes cart_commande vers le catalogue product (+ stock in).
    *
    * POST JSON:
