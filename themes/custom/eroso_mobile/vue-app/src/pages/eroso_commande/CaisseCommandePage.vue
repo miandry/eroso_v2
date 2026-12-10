@@ -704,6 +704,13 @@
         </button>
       </div>
     </div>
+
+    <SimilarOrdersModal
+      v-if="similarMatches.length"
+      :matches="similarMatches"
+      @cancel="similarMatches = []"
+      @confirm="similarMatches = []; finalizeOrder(true)"
+    />
   </div>
 </template>
 
@@ -712,7 +719,8 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUIStore } from '../../stores/useUIStore';
 import { proxyImage } from '../../services/image';
-import { getLists, getDetail, saveOrderCommande, saveItem, searchProductsByImage, getApiErrorMessage } from '../../services/api';
+import { getLists, getDetail, saveOrderCommande, findSimilarOrders, saveItem, searchProductsByImage, getApiErrorMessage } from '../../services/api';
+import SimilarOrdersModal from '../../components/SimilarOrdersModal.vue';
 import { parseProductAttributes } from '../../utils/productAttributes';
 
 const BUNDLE = 'product_commande';
@@ -1313,7 +1321,10 @@ const clearOrder = () => {
   orderItems.value = [];
 };
 
-const finalizeOrder = async () => {
+// Commandes semblables trouvées avant l'enregistrement (alerte anti-doublon).
+const similarMatches = ref([]);
+
+const finalizeOrder = async (force = false) => {
   if (orderItems.value.length === 0 || savingOrder.value) return;
   if (!orderClient.value.trim()) return;
   if (avanceError.value) {
@@ -1337,6 +1348,19 @@ const finalizeOrder = async () => {
       field_status_commande: orderStatusCommande.value,
       avance: avanceAmount.value,
     };
+
+    if (force !== true) {
+      const matches = await findSimilarOrders({
+        space: 'commande',
+        items: payload.items,
+        client: payload.client,
+        client_nid: payload.client_nid,
+      });
+      if (matches.length) {
+        similarMatches.value = matches;
+        return;
+      }
+    }
 
     const response = await saveOrderCommande(payload);
 
