@@ -543,6 +543,13 @@
       </div>
     </div>
 
+    <SimilarOrdersModal
+      v-if="similarMatches.length"
+      :matches="similarMatches"
+      @cancel="similarMatches = []"
+      @confirm="similarMatches = []; finalizeOrder(true)"
+    />
+
   </div>
 </template>
 
@@ -553,7 +560,8 @@ import { storeToRefs } from 'pinia';
 import { useProductStore } from '../stores/useProductStore';
 import { useUIStore } from '../stores/useUIStore';
 import { proxyImage } from '../services/image';
-import { saveOrderLocal, searchProductsByImage, getApiErrorMessage } from '../services/api';
+import { saveOrderLocal, findSimilarOrders, searchProductsByImage, getApiErrorMessage } from '../services/api';
+import SimilarOrdersModal from '../components/SimilarOrdersModal.vue';
 import { parseProductAttributes, formatValueDetail } from '../utils/productAttributes';
 
 const router = useRouter();
@@ -854,7 +862,10 @@ const clearOrder = () => {
   orderItems.value = [];
 };
 
-const finalizeOrder = async () => {
+// Commandes semblables trouvées avant l'enregistrement (alerte anti-doublon).
+const similarMatches = ref([]);
+
+const finalizeOrder = async (force = false) => {
   if (orderItems.value.length === 0 || savingOrder.value) return;
   if (orderStatusLocal.value === 'avance_payer' && avanceAmount.value <= 0) {
     alert("Saisir le montant de l'avance.");
@@ -879,6 +890,14 @@ const finalizeOrder = async () => {
       field_status_local: orderStatusLocal.value,
       avance: avanceAmount.value,
     };
+
+    if (force !== true) {
+      const matches = await findSimilarOrders({ space: 'boutique', items: payload.items, notes: payload.notes });
+      if (matches.length) {
+        similarMatches.value = matches;
+        return;
+      }
+    }
 
     const response = await saveOrderLocal(payload);
     

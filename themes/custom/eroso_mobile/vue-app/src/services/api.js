@@ -411,6 +411,20 @@ export function saveOrderLocal(data) {
 }
 
 /** product_commande + cart_commande + order_commande (mz_eroso_v2). */
+// Commandes semblables (48 h, boutique + sur commande) avant d'enregistrer.
+// Ne bloque jamais une vente : en cas d'erreur, renvoie [].
+export async function findSimilarOrders(data) {
+  try {
+    const res = await api.post('/api/v2/order/check-similar', {
+      ...data,
+      token: data.token || localStorage.getItem('token') || '',
+    });
+    return res.data?.status && Array.isArray(res.data.matches) ? res.data.matches : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 export function saveOrderCommande(data) {
   const payload = {
     ...data,

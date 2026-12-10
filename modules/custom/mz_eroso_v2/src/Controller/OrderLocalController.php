@@ -683,6 +683,34 @@ class OrderLocalController extends ControllerBase {
   }
 
   /**
+   * POST /api/v2/order/check-similar
+   *
+   * Avant d'enregistrer une commande : commandes semblables des dernières 48 h,
+   * dans les deux espaces. Corps : {space, items[], client?, client_nid?, notes?}.
+   * Lecture seule.
+   */
+  public function checkSimilarOrders(Request $request) {
+    $body = json_decode((string) $request->getContent(), TRUE) ?: [];
+    if (!$this->authenticateRequest($request, $body)) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Token invalide ou session expirée'], 401);
+    }
+    $space = (string) ($body['space'] ?? '');
+    if (!in_array($space, ['boutique', 'commande'], TRUE) || !is_array($body['items'] ?? NULL)) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Paramètres invalides'], 422);
+    }
+    try {
+      $client = $space === 'boutique' ? (string) ($body['notes'] ?? '') : (string) ($body['client'] ?? '');
+      $matches = (new \Drupal\mz_eroso_v2\DuplicateOrderFinder())
+        ->similarTo($space, $body['items'], $client, (int) ($body['client_nid'] ?? 0));
+      return new JsonResponse(['status' => TRUE, 'matches' => $matches]);
+    }
+    catch (\Throwable $e) {
+      \Drupal::logger('mz_eroso_v2')->error('check-similar: @m', ['@m' => $e->getMessage()]);
+      return new JsonResponse(['status' => FALSE, 'matches' => [], 'message' => $e->getMessage()], 500);
+    }
+  }
+
+  /**
    * Supprime une commande (boutique / sur commande) et ses données liées.
    *
    * Partagé par l'API /api/v2/order/delete et la page de confirmation admin.

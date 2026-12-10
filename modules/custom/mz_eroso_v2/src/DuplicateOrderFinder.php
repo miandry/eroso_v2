@@ -254,6 +254,103 @@ class DuplicateOrderFinder {
   }
 
   /**
+   * Commandes récentes semblables à une commande en cours de saisie.
+   *
+   * Cherche dans les DEUX espaces (annulées / demandes web exclues), parmi
+   * les commandes créées depuis $hours heures.
+   *
+   * @param string $space
+   *   'boutique' ou 'commande' (espace de la nouvelle commande).
+   * @param array $items
+   *   [['product_nid' => int, 'quantity' => int, 'prix_unitaire' => float, 'attributes' => [nom => valeur]]]
+   * @param string $client
+   *   Nom du client (sur commande) ou notes (boutique : client lu dans les notes).
+   * @param int $client_nid
+   *   Client (sur commande) s'il est connu.
+   *
+   * @return array
+   *   Au plus $limit commandes, les plus proches d'abord, avec 'reason' et 'rank'.
+   */
+  public function similarTo(string $space, array $items, string $client = '', int $client_nid = 0, int $hours = 48, int $limit = 5): array {
+    $storage = \Drupal::entityTypeManager()->getStorage('node');
+    $lines = $title_lines = $keys = [];
+    $total = 0.0;
+    foreach ($items as $item) {
+      $pid = (int) ($item['product_nid'] ?? $item['product_id'] ?? 0);
+      $qty = (int) ($item['quantity'] ?? 0);
+      if ($pid <= 0 || $qty <= 0) {
+        continue;
+      }
+      $total += (float) ($item['prix_unitaire'] ?? 0) * $qty;
+      $attrs_map = is_array($item['attributes'] ?? NULL) ? $item['attributes'] : [];
+      ksort($attrs_map);
+      $attrs = implode(', ', array_map('strval', $attrs_map));
+      $lines[] = $pid . 'x' . $qty . ($attrs !== '' ? '[' . $attrs . ']' : '');
+      $product = $storage->load($pid);
+      $sku = ($product && $product->hasField('field_sku')) ? self::normalize((string) ($product->get('field_sku')->value ?? '')) : '';
+      $key = $sku !== '' ? 'sku:' . $sku : 'nom:' . self::normalize($product ? $product->label() : '#' . $pid);
+      $keys[] = $key;
+      $title_lines[] = $key . ($attrs !== '' ? '[' . self::normalize($attrs) . ']' : '') . 'x' . $qty;
+    }
+    if (!$lines) {
+      return [];
+    }
+    sort($lines);
+    sort($title_lines);
+    $total = round($total, 2);
+    $client_name = $space === 'boutique' ? self::clientFromInfo($client) : trim($client);
+    if ($client_nid > 0 && ($c = $storage->load($client_nid))) {
+      $client_name = $c->label();
+    }
+    $client_norm = self::normalize($client_name);
+
+    $this->find($hours, FALSE);
+    $since = \Drupal::time()->getRequestTime() - max(1, $hours) * 3600;
+    $found = [];
+    foreach ($this->orders as $o_space => $orders) {
+      foreach ($orders as $o) {
+        if ($o['created'] < $since) {
+          continue;
+        }
+        $same_space = $o_space === $space;
+        $o_lines = $same_space ? $o['lines'] : $o['title_lines'];
+        sort($o_lines);
+        $same_total = $total > 0 && $o['total'] == $total;
+        $same_client = ($client_nid > 0 && $o['client_key'] === 'c' . $client_nid)
+          || ($client_norm !== '' && $client_norm === self::normalize($o['client']));
+        $reasons = [];
+        if ($o_lines === ($same_space ? $lines : $title_lines)) {
+          $reasons[1] = 'mêmes articles' . ($same_total ? ' + même total' : '');
+        }
+        if ($same_client && $same_total) {
+          $reasons[2] = 'même client + même total';
+        }
+        if ($same_total && array_intersect($keys, $o['items'])) {
+          $reasons[3] = 'même total + article commun';
+        }
+        if (!$reasons) {
+          continue;
+        }
+        ksort($reasons);
+        $found[] = [
+          'space' => $o_space,
+          'nid' => $o['nid'],
+          'created' => $o['created'],
+          'status' => $o['status'],
+          'total' => $o['total'],
+          'avance' => $o['avance'],
+          'client' => $o['client'] !== '' ? $o['client'] : $o['author'],
+          'items' => array_values($o['labels']),
+          'rank' => array_key_first($reasons),
+          'reason' => implode(' ; ', $reasons),
+        ];
+      }
+    }
+    usort($found, static fn ($a, $b) => [$a['rank'], -$a['created']] <=> [$b['rank'], -$b['created']]);
+    return array_slice($found, 0, $limit);
+  }
+
+  /**
    * Regroupe par clé puis découpe en grappes dans la fenêtre (plus ancienne d'abord).
    */
   private function clusters(array $by_key, int $window): array {

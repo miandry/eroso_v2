@@ -703,3 +703,11 @@ mz_eroso_v2.order_delete_confirm:
     nid: '\d+'
   options:
     _admin_route: TRUE
+
+mz_eroso_v2.order.check_similar:
+  path: '/api/v2/order/check-similar'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\OrderLocalController::checkSimilarOrders'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
