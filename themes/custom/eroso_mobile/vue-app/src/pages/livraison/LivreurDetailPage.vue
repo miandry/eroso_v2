@@ -51,9 +51,32 @@
           </div>
         </div>
 
+        <div class="relative mb-3">
+          <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+          <input
+            v-model="search"
+            type="search"
+            placeholder="Client, produit, montant, téléphone, notes…"
+            aria-label="Rechercher dans les commandes de ce livreur"
+            class="w-full pl-9 pr-9 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
+          />
+          <button
+            v-if="search"
+            type="button"
+            aria-label="Effacer la recherche"
+            class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            @click="search = ''"
+          >
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+
         <div class="flex gap-2 mb-3">
           <button
-            v-for="t in [{ id: 'en_cours', label: `Colis en cours (${enCours.length})` }, { id: 'historique', label: `Livraisons (${histTotal})` }]"
+            v-for="t in [
+              { id: 'en_cours', label: searching ? `Colis en cours (${filteredEnCours.length} / ${enCours.length})` : `Colis en cours (${enCours.length})` },
+              { id: 'historique', label: searching ? `Livraisons (${filteredHistory.length} / ${history.length} chargées)` : `Livraisons (${histTotal})` },
+            ]"
             :key="t.id"
             type="button"
             :class="['px-3 py-1.5 rounded-full text-xs font-bold', tab === t.id ? 'bg-sky-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200']"
@@ -66,16 +89,31 @@
         <!-- Commandes encore chez le livreur -->
         <div v-if="tab === 'en_cours'" class="space-y-3">
           <p v-if="!enCours.length" class="py-10 text-center text-sm text-gray-400">Aucune commande en cours chez ce livreur.</p>
-          <article v-for="o in enCours" :key="o.space + o.nid" class="bg-white border border-sky-100 rounded-2xl shadow-sm p-4">
+          <p v-else-if="!filteredEnCours.length" class="py-10 text-center text-sm text-gray-400">Aucune commande en cours ne correspond à « {{ search.trim() }} ».</p>
+          <article v-for="o in filteredEnCours" :key="o.space + o.nid" class="bg-white border border-sky-100 rounded-2xl shadow-sm p-4">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <span :class="['px-2 py-0.5 rounded-full text-[10px] font-bold uppercase', o.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700']">
                   {{ o.space === 'boutique' ? 'Boutique' : 'Sur commande' }}
                 </span>
-                <p class="text-sm font-bold text-gray-900 mt-1 break-words">{{ o.title }} <span class="text-[10px] text-gray-400">#{{ o.nid }}</span></p>
+                <p class="text-sm font-bold text-gray-900 mt-1 break-words">#{{ o.nid }} · {{ orderClientLabel(o) }}</p>
+                <p v-if="orderDateLabel(o)" class="text-[11px] text-gray-500">{{ orderDateLabel(o) }}</p>
               </div>
               <p class="text-lg font-black text-sky-700 shrink-0">{{ formatPrice(o.total) }} Ar</p>
             </div>
+            <p v-if="o.client_name || o.colis_nom" class="text-xs text-gray-700 mt-1 flex items-center gap-1">
+              <i class="ri-user-line text-gray-400"></i>
+              <span class="break-words">{{ o.client_name || o.colis_nom }}</span>
+              <span v-if="o.colis_contact || o.client_contact" class="text-gray-500">· {{ o.colis_contact || o.client_contact }}</span>
+            </p>
+            <p class="text-xs mt-1 flex items-start gap-1">
+              <i class="ri-map-pin-line text-sky-600 mt-px"></i>
+              <span v-if="orderAddress(o)" class="break-words text-gray-800 font-medium">{{ orderAddress(o) }}</span>
+              <span v-else class="text-gray-400 italic">Adresse non renseignée</span>
+            </p>
+            <p v-if="o.lines && o.lines.length" class="text-xs text-gray-600 mt-1 break-words">
+              {{ o.lines.map((l) => `${l.title.trim()} ×${l.qty}`).join(' ; ') }}
+            </p>
             <p v-if="o.notes" class="text-xs text-gray-500 mt-1 line-clamp-2 whitespace-pre-line">{{ o.notes }}</p>
             <p class="text-[11px] text-gray-400 mt-1">Remise au livreur le {{ formatDateTime(o.livraison_created) }} · livraison #{{ o.livraison_nid }}</p>
             <div class="flex flex-wrap gap-2 mt-3">
@@ -104,7 +142,8 @@
         <!-- Historique des livraisons de ce livreur -->
         <div v-else class="space-y-3">
           <p v-if="!history.length" class="py-10 text-center text-sm text-gray-400">Aucune livraison.</p>
-          <article v-for="l in history" :key="l.nid" class="bg-white border border-gray-100 rounded-2xl shadow-sm p-4 cursor-pointer hover:border-sky-300" @click="router.push(`/livraison/livraisons/${l.nid}`)">
+          <p v-else-if="!filteredHistory.length" class="py-10 text-center text-sm text-gray-400">Aucune livraison chargée ne contient « {{ search.trim() }} ».</p>
+          <article v-for="l in filteredHistory" :key="l.nid" class="bg-white border border-gray-100 rounded-2xl shadow-sm p-4 cursor-pointer hover:border-sky-300" @click="router.push(`/livraison/livraisons/${l.nid}`)">
             <div class="flex items-start justify-between gap-2">
               <p class="text-sm font-bold text-gray-900">{{ formatDateTime(l.created) }}</p>
               <div class="text-right shrink-0">
@@ -114,9 +153,17 @@
             </div>
             <p v-if="l.notes" class="text-xs text-gray-600 mt-2 bg-gray-50 rounded-lg p-2 whitespace-pre-line">{{ l.notes }}</p>
             <ul class="mt-2 space-y-1">
-              <li v-for="o in l.orders" :key="o.space + o.nid" class="text-[11px] text-gray-700 flex items-center gap-2">
+              <li
+                v-for="o in l.orders"
+                :key="o.space + o.nid"
+                :class="['text-[11px] flex items-center gap-2 rounded px-1 -mx-1', searching && matchedNids.has(o.space + o.nid) ? 'bg-sky-50 text-gray-900 font-semibold' : 'text-gray-700']"
+              >
                 <span :class="['px-1.5 py-0.5 rounded text-[9px] font-bold', o.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700']">{{ o.space === 'boutique' ? 'B' : 'C' }}</span>
-                <span class="truncate flex-1">{{ o.title }} <span class="text-gray-400">#{{ o.nid }}</span></span>
+                <span class="truncate flex-1">
+                  #{{ o.nid }} · {{ orderClientLabel(o) }}
+                  <span v-if="orderAddress(o)" class="text-gray-500"><i class="ri-map-pin-line"></i> {{ orderAddress(o) }}</span>
+                  <span class="text-gray-400">{{ orderDateLabel(o) }}</span>
+                </span>
                 <span class="shrink-0 text-gray-500">{{ statusLabel(o) }}</span>
                 <span class="tabular-nums text-gray-500 shrink-0">{{ formatPrice(o.total) }}</span>
               </li>
@@ -124,6 +171,9 @@
             <p class="text-[10px] text-gray-400 mt-2">#{{ l.nid }}<template v-if="l.author"> · par {{ l.author }}</template>
               <span class="float-right text-sky-700 font-semibold">Voir / modifier <i class="ri-arrow-right-s-line"></i></span></p>
           </article>
+          <p v-if="searching && history.length < histTotal" class="text-center text-[11px] text-gray-400">
+            Recherche faite sur les {{ history.length }} livraisons chargées sur {{ histTotal }} : « Charger plus » pour chercher plus loin.
+          </p>
           <div v-if="history.length < histTotal" class="text-center">
             <button type="button" class="px-4 py-2 rounded-lg text-sm font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50" :disabled="loadingMore" @click="loadHistory(true)">
               <i v-if="loadingMore" class="ri-loader-4-line animate-spin mr-1"></i>
@@ -143,8 +193,9 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getLivreurDetail, getLivraisonList, updateOrderLocalStatus, saveItem } from '../../services/api';
+import { foldText, orderMatches, searchTerms } from '../../utils/orderSearch';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS, canApplyStatusTransition } from '../eroso_commande/orderCommandeShared';
-import { getUserRoles } from './livraisonShared';
+import { etiquetteValues, getUserRoles, orderClientLabel, orderDateLabel } from './livraisonShared';
 import LivreurFormModal from './LivreurFormModal.vue';
 import EtiquetteModal from './EtiquetteModal.vue';
 
@@ -171,6 +222,30 @@ const formOpen = ref(false);
 const labelNid = ref(null);
 
 const key = (o) => `${o.space}-${o.nid}`;
+// Adresse de livraison : étiquette, sinon adresse du client, sinon notes (comme l'étiquette).
+const orderAddress = (o) => etiquetteValues(o).adresse || '';
+
+// Recherche : client, produits, montant exact, téléphone, notes (utils/orderSearch.js).
+// « Colis en cours » : commandes filtrées. Historique : livraisons chargées
+// contenant au moins une commande trouvée (commandes trouvées surlignées).
+const search = ref('');
+const terms = computed(() => searchTerms(search.value));
+const searching = computed(() => terms.value.length > 0);
+const filteredEnCours = computed(() => (searching.value ? enCours.value.filter((o) => orderMatches(o, terms.value)) : enCours.value));
+const matchedNids = computed(() => {
+  const set = new Set();
+  if (!searching.value) return set;
+  history.value.forEach((l) => (l.orders || []).forEach((o) => {
+    if (orderMatches(o, terms.value)) set.add(o.space + o.nid);
+  }));
+  return set;
+});
+const filteredHistory = computed(() => {
+  if (!searching.value) return history.value;
+  const words = terms.value.map(foldText);
+  return history.value.filter((l) => (l.orders || []).some((o) => matchedNids.value.has(o.space + o.nid))
+    || words.every((w) => foldText(l.notes).includes(w)));
+});
 
 async function loadDetail() {
   const res = await getLivreurDetail(nid.value);

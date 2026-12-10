@@ -67,16 +67,39 @@
           >
             <i class="ri-checkbox-circle-line text-lg"></i> Tout est prêt
           </router-link>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Commandes ({{ liv.orders.length }})</p>
+          <p class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">
+            Commandes ({{ orderSearch.trim() ? `${filteredOrders.length} / ${liv.orders.length}` : liv.orders.length }})
+          </p>
+          <div v-if="liv.orders.length" class="relative mb-3">
+            <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+            <input
+              v-model="orderSearch"
+              type="search"
+              placeholder="Client, produit, montant, téléphone, notes…"
+              aria-label="Rechercher dans les commandes de la livraison"
+              class="w-full pl-9 pr-9 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-200"
+            />
+            <button
+              v-if="orderSearch"
+              type="button"
+              aria-label="Effacer la recherche"
+              class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+              @click="orderSearch = ''"
+            >
+              <i class="ri-close-line"></i>
+            </button>
+          </div>
           <p v-if="!liv.orders.length" class="text-sm text-gray-400 py-4 text-center">Plus aucune commande dans cette livraison.</p>
+          <p v-else-if="!filteredOrders.length" class="text-sm text-gray-400 py-4 text-center">Aucune commande ne correspond à « {{ orderSearch.trim() }} ».</p>
           <div class="space-y-2">
-            <div v-for="o in liv.orders" :key="o.space + o.nid" class="border border-gray-100 rounded-xl p-3">
+            <div v-for="o in filteredOrders" :key="o.space + o.nid" class="border border-gray-100 rounded-xl p-3">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
                   <span :class="['px-1.5 py-0.5 rounded text-[9px] font-bold uppercase', o.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700']">
                     {{ o.space === 'boutique' ? 'Boutique' : 'Sur commande' }}
                   </span>
-                  <p class="text-sm font-semibold text-gray-900 mt-1 break-words">{{ o.title }} <span class="text-[10px] text-gray-400">#{{ o.nid }}</span></p>
+                  <p class="text-sm font-semibold text-gray-900 mt-1 break-words">#{{ o.nid }} · {{ orderClientLabel(o) }}</p>
+                  <p v-if="orderDateLabel(o)" class="text-[11px] text-gray-500">{{ orderDateLabel(o) }}</p>
                   <p class="text-[11px] text-gray-500">{{ statusLabel(o) }}</p>
                   <p v-if="o.client_name" class="text-xs text-gray-700 mt-1 flex items-center gap-1">
                     <i class="ri-user-line text-gray-400"></i><span class="break-words">{{ o.client_name }}</span>
@@ -173,7 +196,7 @@
                 <div class="min-w-0 flex-1">
                   <p class="text-xs font-semibold text-gray-900 break-words">
                     <span :class="['px-1 py-0.5 rounded text-[9px] font-bold mr-1', c.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700']">{{ c.space === 'boutique' ? 'B' : 'C' }}</span>
-                    {{ c.title }} <span class="text-gray-400">#{{ c.nid }}</span>
+                    #{{ c.nid }} · {{ orderClientLabel(c) }} <span class="text-gray-400 font-normal">{{ orderDateLabel(c) }}</span>
                   </p>
                   <p v-if="c.client_name || c.notes" class="text-[11px] text-gray-500 line-clamp-1">{{ c.client_name || c.notes }}</p>
                   <p v-if="c.livraison" class="text-[10px] text-amber-700">Déjà chez {{ c.livraison.livreur_nom }}</p>
@@ -207,6 +230,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { filterOrders } from '../../utils/orderSearch';
 import { useRoute, useRouter } from 'vue-router';
 import {
   getLivraisonDetail,
@@ -218,7 +242,7 @@ import {
   addLivraisonOrders,
 } from '../../services/api';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
-import { getUserRoles } from './livraisonShared';
+import { getUserRoles, orderClientLabel, orderDateLabel } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
 const route = useRoute();
@@ -245,6 +269,9 @@ function onLabelSaved(d) {
   if (o) o.frais_livraison = d.frais_livraison;
 }
 
+// Recherche dans les commandes de la livraison (règles : utils/orderSearch.js).
+const orderSearch = ref('');
+const filteredOrders = computed(() => filterOrders(liv.value?.orders || [], orderSearch.value));
 const otherLivreurs = computed(() => livreurs.value.filter((l) => String(l.nid) !== String(liv.value?.livreur_id || '')));
 const headChanged = computed(() => {
   if (!liv.value) return false;

@@ -9,7 +9,6 @@
       <div v-if="loading" class="py-12 text-center text-gray-400"><i class="ri-loader-4-line animate-spin text-3xl"></i></div>
 
       <div v-else-if="data" class="p-5 space-y-4">
-        <p class="text-xs text-gray-500 -mt-1">{{ data.title }} · {{ data.space === 'boutique' ? 'Boutique' : 'Sur commande' }}</p>
         <!-- Étiquette -->
         <div class="border-2 border-fuchsia-700 rounded-xl overflow-hidden text-sm">
           <div v-for="row in rows" :key="row.key" class="grid grid-cols-[7.5rem_1fr] border-b last:border-b-0 border-fuchsia-200">
@@ -31,7 +30,10 @@
           <p class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">Articles</p>
           <ul class="text-sm space-y-1">
             <li v-for="(l, i) in data.lines" :key="i" class="flex justify-between gap-2">
-              <span class="truncate">{{ l.title }} <span v-if="l.qty" class="text-gray-500">×{{ formatQty(l.qty) }}</span></span>
+              <span class="truncate">
+                {{ l.title }} <span v-if="l.qty" class="text-gray-500">×{{ formatQty(l.qty) }}</span>
+                <span v-if="l.created" class="text-xs text-gray-500"> · {{ formatDay(l.created) }}</span>
+              </span>
               <span v-if="l.total" class="tabular-nums text-gray-600 shrink-0">{{ formatPrice(l.total) }} Ar</span>
             </li>
             <li v-if="!data.lines.length" class="text-gray-400 text-xs">—</li>
@@ -187,7 +189,7 @@ async function printLabel() {
     return;
   }
   const items = (data.value?.lines || [])
-    .map((l) => `<li>${esc(l.title)}${l.qty ? ` ×${esc(formatQty(l.qty))}` : ''}</li>`)
+    .map((l) => `<li>${esc(l.title)}${l.qty ? ` ×${esc(formatQty(l.qty))}` : ''}${l.created ? ` · ${esc(formatDay(l.created))}` : ''}</li>`)
     .join('');
   const tr = (k, v, cls = '') => `<tr><th>${k}</th><td class="${cls}">${v}</td></tr>`;
   const liv = props.livraison || data.value?.livraison;
@@ -224,6 +226,11 @@ ${tr('Montant total', `${esc(formatPrice(total.value))} Ar`, 'total')}
 function formatPrice(v) {
   return Math.round(Number(v) || 0).toLocaleString('fr-FR');
 }
+// Date d'ajout d'une ligne d'article (jj/mm/aaaa).
+function formatDay(ts) {
+  return ts ? new Date(ts * 1000).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+}
+
 function formatQty(q) {
   const n = Number(q) || 0;
   return Number.isInteger(n) ? String(n) : String(n).replace('.', ',');

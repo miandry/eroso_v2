@@ -76,7 +76,33 @@ export function etiquetteValues(d) {
   return {
     nom: d.colis_nom || d.client_name || p.first,
     contact: d.colis_contact || d.client_contact || p.phone,
-    adresse: d.colis_adresse || d.client_adresse || (d.client_name ? [p.first, p.rest].filter(Boolean).join(', ') : p.rest),
+    // Les lignes « Client : X — Tél. … » générées dans les notes ne sont pas une adresse.
+    adresse: d.colis_adresse || d.client_adresse
+      || (d.client_name ? [p.first, p.rest] : [p.rest]).filter((t) => t && !/^client\s*:/i.test(t)).join(', '),
     frais: Number(d.frais_livraison) || 0,
   };
+}
+
+/**
+ * Affichage d'une commande dans les listes livraison (le titre Drupal
+ * « Vente locale - jj/mm/aaaa hh:mm » n'est pas affiché) :
+ * nom du client (client sur commande, nom d'étiquette, « Client : … » des notes).
+ */
+export function orderClientLabel(o) {
+  const fromNotes = String(o?.notes || '').match(/client\s*:\s*([^\n—–]+)/i);
+  return (o?.client_name || o?.colis_nom || (fromNotes ? fromNotes[1] : '') || '').trim() || 'Client non renseigné';
+}
+
+/** Date de la commande (jj/mm/aaaa hh:mm) : champ created, sinon lue dans le titre. */
+export function orderDateLabel(o) {
+  if (o?.created) {
+    return new Date(o.created * 1000).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+  }
+  const m = String(o?.title || '').match(/\d{2}\/\d{2}\/\d{4}(?:\s+\d{1,2}:\d{2})?/);
+  return m ? m[0] : '';
+}
+
+/** Date d'un article (jj/mm/aaaa). */
+export function lineDateLabel(l) {
+  return l?.created ? new Date(l.created * 1000).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 }

@@ -258,6 +258,9 @@ const handleLogout = async () => {
     localStorage.removeItem('username');
     localStorage.removeItem('uid');
     localStorage.removeItem('roles');
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('eroso.livraison.selection.'))
+      .forEach((k) => localStorage.removeItem(k));
     uiStore.closeSidebar();
     router.push('/login');
   }
