@@ -6,6 +6,7 @@ use Drupal\Core\Controller\ControllerBase;
 use Drupal\mz_eroso_v2\Traits\RevisionLogTrait;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\node\Entity\Node;
 
 /**
@@ -665,120 +666,157 @@ class OrderLocalController extends ControllerBase {
       return new JsonResponse(['status' => FALSE, 'message' => 'Commande introuvable.'], 404);
     }
 
-    $node_storage = $this->entityTypeManager()->getStorage('node');
-    $uid = (int) $user->id();
-    $restored = [];
-
     try {
-      $cart_ids = [];
-      if ($order->hasField('field_carts')) {
-        foreach ($order->get('field_carts')->getValue() as $item) {
-          $id = $item['target_id'] ?? $item['value'] ?? NULL;
-          if ($id) {
-            $cart_ids[] = (int) $id;
-          }
-        }
-      }
-      $carts = $cart_ids ? $node_storage->loadMultiple($cart_ids) : [];
-
-      // Boutique : remettre le stock sorti.
-      $status = $order->hasField('field_status_local') ? (string) ($order->get('field_status_local')->value ?? '') : '';
-      if ($space === 'boutique' && !in_array($status, ['annuler', 'annule', 'demande_web'], TRUE)) {
-        foreach ($carts as $cart) {
-          if ($cart->bundle() !== 'cart') {
-            continue;
-          }
-          $product_id = (int) ($cart->get('field_product_id')->target_id ?? $cart->get('field_product_id')->value ?? 0);
-          $quantity = (int) ($cart->get('field_quantite')->value ?? 0);
-          $product = $product_id ? Node::load($product_id) : NULL;
-          if (!$product || $product->bundle() !== 'product' || $quantity <= 0) {
-            continue;
-          }
-          $unit_price = $cart->hasField('field_prix_unitaire') ? (float) ($cart->get('field_prix_unitaire')->value ?? 0) : 0.0;
-          $stock_node = Node::create([
-            'type' => 'stock',
-            'title' => 'Entrée - Suppression vente locale #' . $order->id() . ' - ' . $product->getTitle(),
-            'uid' => $uid,
-          ]);
-          $values = [
-            'field_type' => 'in',
-            'field_product_id' => $product->id(),
-            'field_quantite' => $quantity,
-            'field_prix_de_vente' => $unit_price,
-            'field_total_price' => $unit_price * $quantity,
-            'field_date_entree' => date('Y-m-d'),
-            'field_raison' => 'Suppression vente locale #' . $order->id(),
-          ];
-          foreach ($values as $field => $value) {
-            if ($stock_node->hasField($field)) {
-              $stock_node->set($field, $value);
-            }
-          }
-          $this->saveNodeRevision($stock_node, 'API order_local : stock remis (suppression commande #' . $order->id() . ')', $uid);
-
-          if ($cart->hasField('field_attributs') && !$cart->get('field_attributs')->isEmpty()) {
-            $selection = json_decode((string) $cart->get('field_attributs')->value, TRUE);
-            if (is_array($selection) && $selection) {
-              $this->adjustAttributeStock((int) $product->id(), $selection, $quantity, $uid);
-            }
-          }
-          $restored[] = $product->getTitle() . ' +' . $quantity;
-        }
-      }
-
-      // Lignes de caisse liées.
-      $caisse_deleted = 0;
-      if ($this->entityTypeManager()->getStorage('node_type')->load('caisse')) {
-        $caisse_ids = \Drupal::entityQuery('node')->accessCheck(FALSE)
-          ->condition('type', 'caisse')
-          ->condition('field_caisse_commande', $order->id())
-          ->execute();
-        if ($caisse_ids) {
-          $node_storage->delete($node_storage->loadMultiple($caisse_ids));
-          $caisse_deleted = count($caisse_ids);
-        }
-      }
-
-      // Retirer la commande des livraisons.
-      if ($this->entityTypeManager()->getStorage('node_type')->load('livraison')) {
-        $liv_ids = \Drupal::entityQuery('node')->accessCheck(FALSE)
-          ->condition('type', 'livraison')
-          ->condition('field_livraison_orders', $order->id())
-          ->execute();
-        foreach ($node_storage->loadMultiple($liv_ids) as $liv) {
-          $keep = array_values(array_filter(
-            $liv->get('field_livraison_orders')->getValue(),
-            static fn ($v) => (int) ($v['target_id'] ?? 0) !== (int) $order->id()
-          ));
-          $liv->set('field_livraison_orders', $keep);
-          $this->saveNodeRevision($liv, 'Commande #' . $order->id() . ' supprimée : retirée de la livraison', $uid);
-        }
-      }
-
-      $title = $order->label();
-      if ($carts) {
-        $node_storage->delete($carts);
-      }
-      $order->delete();
-      \Drupal::logger('mz_eroso_v2')->notice('Commande @space #@nid « @title » supprimée par @user. Stock remis : @r', [
-        '@space' => $space,
-        '@nid' => $nid,
-        '@title' => $title,
-        '@user' => $user->getAccountName(),
-        '@r' => $restored ? implode(', ', $restored) : 'aucun',
-      ]);
-
+      $result = $this->deleteOrderNode($order, $space, $user);
       return new JsonResponse([
         'status' => TRUE,
         'message' => 'Commande supprimée.',
-        'restored' => $restored,
-        'caisse_deleted' => $caisse_deleted,
+        'restored' => $result['restored'],
+        'caisse_deleted' => $result['caisse_deleted'],
+        'kept_carts' => $result['kept_carts'],
       ]);
     }
     catch (\Throwable $e) {
       \Drupal::logger('mz_eroso_v2')->error('Delete order error: @msg', ['@msg' => $e->getMessage()]);
       return new JsonResponse(['status' => FALSE, 'message' => 'Erreur serveur: ' . $e->getMessage()], 500);
     }
+  }
+
+  /**
+   * Supprime une commande (boutique / sur commande) et ses données liées.
+   *
+   * Partagé par l'API /api/v2/order/delete et la page de confirmation admin.
+   * - boutique non annulée : stock (et stock des attributs) remis ;
+   * - lignes de caisse liées supprimées ;
+   * - commande retirée des livraisons ;
+   * - lignes panier supprimées, SAUF celles encore utilisées par une autre
+   *   commande (ni supprimées ni remises en stock).
+   *
+   * @return array
+   *   ['restored' => string[], 'caisse_deleted' => int, 'kept_carts' => int[]]
+   */
+  public function deleteOrderNode(Node $order, string $space, AccountInterface $user): array {
+    $nid = (int) $order->id();
+    $node_storage = $this->entityTypeManager()->getStorage('node');
+    $uid = (int) $user->id();
+    $restored = [];
+
+    $cart_ids = [];
+    if ($order->hasField('field_carts')) {
+      foreach ($order->get('field_carts')->getValue() as $item) {
+        $id = $item['target_id'] ?? $item['value'] ?? NULL;
+        if ($id) {
+          $cart_ids[] = (int) $id;
+        }
+      }
+    }
+    // Lignes partagées avec une autre commande : on n'y touche pas.
+    $kept_carts = [];
+    if ($cart_ids) {
+      $kept_carts = array_map('intval', \Drupal::database()->select('node__field_carts', 'oc')
+        ->fields('oc', ['field_carts_target_id'])
+        ->condition('oc.field_carts_target_id', $cart_ids, 'IN')
+        ->condition('oc.entity_id', $nid, '<>')
+        ->condition('oc.deleted', 0)
+        ->distinct()
+        ->execute()
+        ->fetchCol());
+    }
+    $own_ids = array_values(array_diff($cart_ids, $kept_carts));
+    $carts = $own_ids ? $node_storage->loadMultiple($own_ids) : [];
+
+    // Boutique : remettre le stock sorti.
+    $status = $order->hasField('field_status_local') ? (string) ($order->get('field_status_local')->value ?? '') : '';
+    if ($space === 'boutique' && !in_array($status, ['annuler', 'annule', 'demande_web'], TRUE)) {
+      foreach ($carts as $cart) {
+        if ($cart->bundle() !== 'cart') {
+          continue;
+        }
+        $product_id = (int) ($cart->get('field_product_id')->target_id ?? $cart->get('field_product_id')->value ?? 0);
+        $quantity = (int) ($cart->get('field_quantite')->value ?? 0);
+        $product = $product_id ? Node::load($product_id) : NULL;
+        if (!$product || $product->bundle() !== 'product' || $quantity <= 0) {
+          continue;
+        }
+        $unit_price = $cart->hasField('field_prix_unitaire') ? (float) ($cart->get('field_prix_unitaire')->value ?? 0) : 0.0;
+        $stock_node = Node::create([
+          'type' => 'stock',
+          'title' => 'Entrée - Suppression vente locale #' . $order->id() . ' - ' . $product->getTitle(),
+          'uid' => $uid,
+        ]);
+        $values = [
+          'field_type' => 'in',
+          'field_product_id' => $product->id(),
+          'field_quantite' => $quantity,
+          'field_prix_de_vente' => $unit_price,
+          'field_total_price' => $unit_price * $quantity,
+          'field_date_entree' => date('Y-m-d'),
+          'field_raison' => 'Suppression vente locale #' . $order->id(),
+        ];
+        foreach ($values as $field => $value) {
+          if ($stock_node->hasField($field)) {
+            $stock_node->set($field, $value);
+          }
+        }
+        $this->saveNodeRevision($stock_node, 'API order_local : stock remis (suppression commande #' . $order->id() . ')', $uid);
+
+        if ($cart->hasField('field_attributs') && !$cart->get('field_attributs')->isEmpty()) {
+          $selection = json_decode((string) $cart->get('field_attributs')->value, TRUE);
+          if (is_array($selection) && $selection) {
+            $this->adjustAttributeStock((int) $product->id(), $selection, $quantity, $uid);
+          }
+        }
+        $restored[] = $product->getTitle() . ' +' . $quantity;
+      }
+    }
+
+    // Lignes de caisse liées.
+    $caisse_deleted = 0;
+    if ($this->entityTypeManager()->getStorage('node_type')->load('caisse')) {
+      $caisse_ids = \Drupal::entityQuery('node')->accessCheck(FALSE)
+        ->condition('type', 'caisse')
+        ->condition('field_caisse_commande', $order->id())
+        ->execute();
+      if ($caisse_ids) {
+        $node_storage->delete($node_storage->loadMultiple($caisse_ids));
+        $caisse_deleted = count($caisse_ids);
+      }
+    }
+
+    // Retirer la commande des livraisons.
+    if ($this->entityTypeManager()->getStorage('node_type')->load('livraison')) {
+      $liv_ids = \Drupal::entityQuery('node')->accessCheck(FALSE)
+        ->condition('type', 'livraison')
+        ->condition('field_livraison_orders', $order->id())
+        ->execute();
+      foreach ($node_storage->loadMultiple($liv_ids) as $liv) {
+        $keep = array_values(array_filter(
+          $liv->get('field_livraison_orders')->getValue(),
+          static fn ($v) => (int) ($v['target_id'] ?? 0) !== (int) $order->id()
+        ));
+        $liv->set('field_livraison_orders', $keep);
+        $this->saveNodeRevision($liv, 'Commande #' . $order->id() . ' supprimée : retirée de la livraison', $uid);
+      }
+    }
+
+    $title = $order->label();
+    if ($carts) {
+      $node_storage->delete($carts);
+    }
+    $order->delete();
+    \Drupal::logger('mz_eroso_v2')->notice('Commande @space #@nid « @title » supprimée par @user. Stock remis : @r', [
+      '@space' => $space,
+      '@nid' => $nid,
+      '@title' => $title,
+      '@user' => $user->getAccountName(),
+      '@r' => $restored ? implode(', ', $restored) : 'aucun',
+    ]);
+
+    return [
+      'restored' => $restored,
+      'caisse_deleted' => $caisse_deleted,
+      'kept_carts' => $kept_carts,
+    ];
   }
 
   /**
