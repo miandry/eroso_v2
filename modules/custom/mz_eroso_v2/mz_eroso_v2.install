@@ -1049,3 +1049,42 @@ function mz_eroso_v2_update_10026() {
   drupal_flush_all_caches();
   return t('Caisse statut : champ @c, @n ligne(s) mises « En cours ».', ['@c' => $created ? 'créé' : 'déjà présent', '@n' => $n]);
 }
+
+/**
+ * Livraison : champ « Date de livraison » (field_date_livraison, date seule).
+ *
+ * Même traitement : scripts/devel-livraison-date.php (idempotent).
+ */
+function mz_eroso_v2_update_10027() {
+  if (!\Drupal::entityTypeManager()->getStorage('node_type')->load('livraison')) {
+    return t('Type livraison absent : rien à faire.');
+  }
+  $name = 'field_date_livraison';
+  $storage = FieldStorageConfig::loadByName('node', $name);
+  if (!$storage) {
+    $storage = FieldStorageConfig::create([
+      'field_name' => $name,
+      'entity_type' => 'node',
+      'type' => 'datetime',
+      'settings' => ['datetime_type' => 'date'],
+      'cardinality' => 1,
+    ]);
+    $storage->save();
+  }
+  $created = FALSE;
+  if (!FieldConfig::loadByName('node', 'livraison', $name)) {
+    FieldConfig::create([
+      'field_storage' => $storage,
+      'bundle' => 'livraison',
+      'label' => 'Date de livraison',
+      'required' => FALSE,
+    ])->save();
+    $created = TRUE;
+    $repo = \Drupal::service('entity_display.repository');
+    $repo->getFormDisplay('node', 'livraison', 'default')
+      ->setComponent($name, ['type' => 'datetime_default', 'weight' => 1])->save();
+    $repo->getViewDisplay('node', 'livraison', 'default')
+      ->setComponent($name, ['type' => 'datetime_default', 'label' => 'inline', 'weight' => 1, 'settings' => ['format_type' => 'html_date']])->save();
+  }
+  return t('Livraison : champ Date de livraison @c.', ['@c' => $created ? 'créé' : 'déjà présent']);
+}

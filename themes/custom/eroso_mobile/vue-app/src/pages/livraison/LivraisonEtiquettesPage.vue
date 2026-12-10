@@ -23,6 +23,7 @@
       <div v-if="liv" class="py-4 space-y-4">
         <div class="bg-sky-50/60 border border-sky-100 rounded-xl p-3 text-sm flex flex-wrap gap-x-6 gap-y-1">
           <span><b>Livreur :</b> {{ liv.livreur_nom || '—' }}<template v-if="liv.livreur_telephone"> · {{ liv.livreur_telephone }}</template></span>
+          <span v-if="liv.date_livraison"><b>Livraison :</b> {{ ymdToFr(liv.date_livraison) }}</span>
           <span><b>Colis :</b> {{ labels.length }}</span>
           <span><b>À encaisser :</b> <span class="font-black text-sky-700">{{ formatPrice(grandTotal) }} Ar</span></span>
         </div>
@@ -80,7 +81,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getLivraisonDetail, getEtiquette } from '../../services/api';
-import { etiquetteValues, lineDateLabel, orderClientLabel } from './livraisonShared';
+import { etiquetteValues, lineDateLabel, orderClientLabel, ymdToFr } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
 const route = useRoute();
@@ -162,7 +163,7 @@ function printAll() {
         .join('');
       const items = (e.lines || []).map((x) => `${esc(x.title)}${x.qty ? ` ×${esc(formatQty(x.qty))}` : ''}${x.created ? ` (${esc(lineDateLabel(x))})` : ''}`).join(' · ');
       return `<div class="label"><table>${rows}</table>
-<div class="meta">${items ? `<div><b>Articles :</b> ${items}</div>` : ''}<div><b>Livreur :</b> ${livreur}</div>
+<div class="meta">${items ? `<div><b>Articles :</b> ${items}</div>` : ''}<div><b>Livreur :</b> ${livreur}</div>${l.date_livraison ? `<div><b>Livraison :</b> ${esc(ymdToFr(l.date_livraison))}</div>` : ''}
 <div class="ref">Commande #${esc(e.nid)} · Livraison #${esc(l.nid || nid.value)}</div></div></div>`;
     })
     .join('');

@@ -176,6 +176,10 @@ class LivraisonController extends ControllerBase {
       if ($livreur_node && $livraison->hasField('field_livreur')) {
         $livraison->set('field_livreur', (int) $livreur_node->id());
       }
+      if ($livraison->hasField('field_date_livraison')) {
+        // Date de livraison (Y-m-d) ; aujourd'hui si absente (anciens clients).
+        $livraison->set('field_date_livraison', self::validDate($body['date_livraison'] ?? '') ?? date('Y-m-d'));
+      }
       $livraison->save();
     }
     catch (\Throwable $e) {
@@ -321,6 +325,12 @@ class LivraisonController extends ControllerBase {
     if (ctype_digit($search)) {
       $or->condition('l.nid', (int) $search);
     }
+    // Date de livraison saisie « jj/mm/aaaa » ou « jj/mm ».
+    if ($schema->tableExists('node__field_date_livraison') && preg_match('#^(\d{1,2})/(\d{1,2})(?:/(\d{4}))?$#', $search, $m)) {
+      $q->leftJoin('node__field_date_livraison', 'dl', 'dl.entity_id = l.nid AND dl.deleted = 0');
+      $md = sprintf('%02d-%02d', (int) $m[2], (int) $m[1]);
+      $or->condition('dl.field_date_livraison_value', !empty($m[3]) ? $m[3] . '-' . $md : '%-' . $md, !empty($m[3]) ? '=' : 'LIKE');
+    }
     $q->condition($or);
     $q->addField('l', 'nid');
     foreach ($q->execute()->fetchCol() as $nid) {
@@ -405,6 +415,9 @@ class LivraisonController extends ControllerBase {
       'livreur_telephone' => (string) ($node->get('field_livreur_telephone')->value ?? ''),
       'nombre_colis' => (int) ($node->get('field_nombre_colis')->value ?? 0),
       'notes' => $node->hasField('field_info') ? (string) ($node->get('field_info')->value ?? '') : '',
+      // Date de livraison (Y-m-d) ; sans date enregistrée : date de création.
+      'date_livraison' => self::livraisonDate($node),
+      'date_livraison_set' => $node->hasField('field_date_livraison') && !$node->get('field_date_livraison')->isEmpty(),
       'orders_count' => $node->get('field_livraison_orders')->count(),
       'livreur_id' => $node->hasField('field_livreur') ? (int) ($node->get('field_livreur')->target_id ?? 0) : 0,
     ];
@@ -626,6 +639,16 @@ class LivraisonController extends ControllerBase {
       if ($colis !== (int) ($livraison->get('field_nombre_colis')->value ?? 0)) {
         $livraison->set('field_nombre_colis', $colis);
         $changes[] = 'colis';
+      }
+    }
+    if (array_key_exists('date_livraison', $body) && $livraison->hasField('field_date_livraison')) {
+      $date = self::validDate($body['date_livraison']);
+      if ($date === NULL) {
+        return new JsonResponse(['status' => FALSE, 'message' => 'Date de livraison invalide.'], 400);
+      }
+      if ($date !== (string) ($livraison->get('field_date_livraison')->value ?? '')) {
+        $livraison->set('field_date_livraison', $date);
+        $changes[] = 'date de livraison → ' . date('d/m/Y', strtotime($date));
       }
     }
     if (array_key_exists('notes', $body) && $livraison->hasField('field_info')) {
@@ -952,6 +975,7 @@ class LivraisonController extends ControllerBase {
           'nid' => (int) $l->id(),
           'livreur_nom' => (string) ($l->get('field_livreur_nom')->value ?? ''),
           'livreur_telephone' => (string) ($l->get('field_livreur_telephone')->value ?? ''),
+          'date_livraison' => self::livraisonDate($l),
         ];
       }
     }
@@ -1108,6 +1132,27 @@ class LivraisonController extends ControllerBase {
       'livreur' => $this->livreurRow($node, $stats),
       'en_cours' => $en_cours,
     ]);
+  }
+
+  /**
+   * Date Y-m-d valide, sinon NULL.
+   */
+  private static function validDate($value): ?string {
+    $value = trim((string) $value);
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+      return NULL;
+    }
+    return $value;
+  }
+
+  /**
+   * Date de livraison d'une fiche (Y-m-d) : le champ, sinon la date de création.
+   */
+  private static function livraisonDate($livraison): string {
+    if ($livraison->hasField('field_date_livraison') && !$livraison->get('field_date_livraison')->isEmpty()) {
+      return (string) $livraison->get('field_date_livraison')->value;
+    }
+    return date('Y-m-d', (int) $livraison->getCreatedTime());
   }
 
   /**

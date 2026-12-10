@@ -145,7 +145,10 @@
           <p v-else-if="!filteredHistory.length" class="py-10 text-center text-sm text-gray-400">Aucune livraison chargée ne contient « {{ search.trim() }} ».</p>
           <article v-for="l in filteredHistory" :key="l.nid" class="bg-white border border-gray-100 rounded-2xl shadow-sm p-4 cursor-pointer hover:border-sky-300" @click="router.push(`/livraison/livraisons/${l.nid}`)">
             <div class="flex items-start justify-between gap-2">
-              <p class="text-sm font-bold text-gray-900">{{ formatDateTime(l.created) }}</p>
+              <div>
+                <p class="text-sm font-bold text-gray-900"><i class="ri-calendar-line text-sky-600"></i> Livraison {{ ymdToFr(l.date_livraison) || formatDateTime(l.created) }}</p>
+                <p class="text-[11px] text-gray-400">Créée le {{ formatDateTime(l.created) }}</p>
+              </div>
               <div class="text-right shrink-0">
                 <p class="text-sm font-black text-sky-700">{{ formatPrice(l.orders_total) }} Ar</p>
                 <p class="text-[11px] text-gray-500">{{ l.nombre_colis }} colis · {{ l.orders_count }} commande(s)</p>
@@ -195,7 +198,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { getLivreurDetail, getLivraisonList, updateOrderLocalStatus, saveItem } from '../../services/api';
 import { foldText, orderMatches, searchTerms } from '../../utils/orderSearch';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS, canApplyStatusTransition } from '../eroso_commande/orderCommandeShared';
-import { etiquetteValues, getUserRoles, orderClientLabel, orderDateLabel } from './livraisonShared';
+import { etiquetteValues, getUserRoles, orderClientLabel, orderDateLabel, ymdToFr } from './livraisonShared';
 import LivreurFormModal from './LivreurFormModal.vue';
 import EtiquetteModal from './EtiquetteModal.vue';
 
@@ -244,7 +247,7 @@ const filteredHistory = computed(() => {
   if (!searching.value) return history.value;
   const words = terms.value.map(foldText);
   return history.value.filter((l) => (l.orders || []).some((o) => matchedNids.value.has(o.space + o.nid))
-    || words.every((w) => foldText(l.notes).includes(w)));
+    || words.every((w) => foldText(`${l.notes || ''} ${ymdToFr(l.date_livraison)}`).includes(w)));
 });
 
 async function loadDetail() {

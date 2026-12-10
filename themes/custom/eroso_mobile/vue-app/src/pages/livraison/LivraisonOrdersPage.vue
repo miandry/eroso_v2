@@ -231,6 +231,7 @@
             <div class="text-right shrink-0">
               <p class="text-sm font-black text-sky-700">{{ formatPrice(l.orders_total) }} Ar</p>
               <p class="text-[11px] text-gray-500">{{ l.nombre_colis }} colis · {{ l.orders_count }} commande(s)</p>
+              <p v-if="l.date_livraison" class="text-xs font-semibold text-gray-800 mt-0.5"><i class="ri-calendar-line text-sky-600"></i> Livraison {{ ymdToFr(l.date_livraison) }}</p>
             </div>
           </div>
           <p v-if="l.notes" class="text-xs text-gray-600 mt-2 bg-gray-50 rounded-lg p-2 whitespace-pre-line">{{ l.notes }}</p>
@@ -359,6 +360,10 @@
             <i class="ri-phone-line text-gray-400"></i> {{ form.livreur_telephone }}
           </p>
           <label class="block">
+            <span class="text-xs font-semibold text-gray-600">Date de livraison *</span>
+            <input v-model="form.date_livraison" type="date" required class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm" />
+          </label>
+          <label class="block">
             <span class="text-xs font-semibold text-gray-600">Nombre de colis</span>
             <input v-model.number="form.nombre_colis" type="number" min="0" step="1" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm" />
           </label>
@@ -377,7 +382,7 @@
           <button
             type="button"
             class="flex-1 px-4 py-2.5 rounded-lg bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 disabled:opacity-50"
-            :disabled="saving || !livreurReady"
+            :disabled="saving || !livreurReady || !form.date_livraison"
             @click="saveForm"
           >
             <i v-if="saving" class="ri-loader-4-line animate-spin mr-1"></i>
@@ -395,7 +400,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useUIStore } from '../../stores/useUIStore';
 import { getLivraisonOrders, createLivraison, getLivraisonList, getLivreurs } from '../../services/api';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
-import { getUserRoles, orderClientLabel, orderDateLabel } from './livraisonShared';
+import { getUserRoles, orderClientLabel, orderDateLabel, todayYmd, ymdToFr } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
 // Route : /livraison/commandes?space=total|boutique|commande&etape=a_envoyer|en_cours&statut=valeur_machine&vue=historique
@@ -502,7 +507,7 @@ function syncSelection(list) {
 const formOpen = ref(false);
 const saving = ref(false);
 const formError = ref('');
-const form = reactive({ livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: 0, notes: '' });
+const form = reactive({ livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: 0, notes: '', date_livraison: todayYmd() });
 
 // Livreurs actifs (fiches « livreur » Drupal) pour le formulaire.
 const livreurs = ref([]);
@@ -684,7 +689,7 @@ function setTab(id) {
 
 function openForm() {
   if (!dispatchItems.value.length) return;
-  Object.assign(form, { livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: dispatchItems.value.length, notes: '' });
+  Object.assign(form, { livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: dispatchItems.value.length, notes: '', date_livraison: todayYmd() });
   formError.value = '';
   formOpen.value = true;
   loadLivreurs();
@@ -696,7 +701,7 @@ function closeForm() {
 
 async function saveForm() {
   const nom = form.livreur_nom.trim();
-  if (saving.value || !livreurReady.value) return;
+  if (saving.value || !livreurReady.value || !form.date_livraison) return;
   saving.value = true;
   formError.value = '';
   const items = dispatchItems.value.map((r) => ({ space: r.space, nid: r.nid }));
@@ -709,6 +714,7 @@ async function saveForm() {
       livreur_telephone: form.livreur_telephone.trim(),
       nombre_colis: Number(form.nombre_colis) || 0,
       notes: form.notes.trim(),
+      date_livraison: form.date_livraison,
     });
     const data = res.data || {};
     if (!data.livraison) throw new Error(data.message || "Erreur à l'enregistrement.");

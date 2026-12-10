@@ -45,6 +45,7 @@
           <p class="font-semibold text-gray-900">
             {{ livreur.nom || 'Pas encore confié à un livreur' }}<span v-if="livreur.tel" class="font-normal text-gray-600"> · {{ livreur.tel }}</span>
           </p>
+          <p v-if="livreur.date" class="text-xs text-gray-700 mt-0.5"><i class="ri-calendar-line text-sky-600"></i> Livraison : <b>{{ ymdToFr(livreur.date) }}</b></p>
         </div>
 
         <p v-if="!data.fields_ready" class="text-xs text-amber-700">
@@ -79,7 +80,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { getEtiquette, saveEtiquette } from '../../services/api';
-import { getUserRoles, etiquetteValues } from './livraisonShared';
+import { getUserRoles, etiquetteValues, ymdToFr } from './livraisonShared';
 
 const props = defineProps({
   orderNid: { type: Number, required: true },
@@ -113,7 +114,7 @@ function fill(d) {
 
 const livreur = computed(() => {
   const l = props.livraison || data.value?.livraison || {};
-  return { nom: l.livreur_nom || '', tel: l.livreur_telephone || '' };
+  return { nom: l.livreur_nom || '', tel: l.livreur_telephone || '', date: l.date_livraison || '' };
 });
 const prix = computed(() => Number(data.value?.total) || 0);
 const total = computed(() => prix.value + (Number(label.frais) || 0));
@@ -215,7 +216,8 @@ ${tr('Montant total', `${esc(formatPrice(total.value))} Ar`, 'total')}
 </table>
 <div class="meta">
   <div><b>Articles :</b><ul>${items || '<li>—</li>'}</ul></div>
-  <div style="margin-top:6px"><b>Livreur :</b> ${esc(livreur.value.nom || '—')}${livreur.value.tel ? ` · ${esc(livreur.value.tel)}` : ''}</div>
+  <div style="margin-top:6px"><b>Livreur :</b> ${esc(livreur.value.nom || '—')}${livreur.value.tel ? ` · ${esc(livreur.value.tel)}` : ''}</div>${livreur.value.date ? `
+  <div><b>Livraison :</b> ${esc(ymdToFr(livreur.value.date))}</div>` : ''}
   <div style="margin-top:6px;color:#555">Commande #${esc(props.orderNid)}${liv?.nid ? ` · Livraison #${esc(liv.nid)}` : ''}</div>
 </div>
 <script>window.onload=function(){window.print();}<\/script>
