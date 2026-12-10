@@ -986,3 +986,66 @@ function mz_eroso_v2_update_10025() {
   drupal_flush_all_caches();
   return t('Type caisse prêt. Champs ajoutés : @f', ['@f' => $created ? implode(', ', $created) : 'déjà présents']);
 }
+
+/**
+ * Caisse : champ statut (en cours / reçue / annulée).
+ * Les lignes existantes passent en « en_confirmation » (En cours).
+ */
+function mz_eroso_v2_update_10026() {
+  if (!\Drupal::entityTypeManager()->getStorage('node_type')->load('caisse')) {
+    return t('Type caisse absent : lancer d\'abord la mise à jour 10025.');
+  }
+  $name = 'field_caisse_status';
+  $storage = FieldStorageConfig::loadByName('node', $name);
+  if (!$storage) {
+    $storage = FieldStorageConfig::create([
+      'field_name' => $name,
+      'entity_type' => 'node',
+      'type' => 'list_string',
+      'settings' => [
+        'allowed_values' => [
+          'en_confirmation' => 'En cours',
+          'payement_recue' => 'Reçue',
+          'cancel' => 'Annulée',
+        ],
+      ],
+      'cardinality' => 1,
+    ]);
+    $storage->save();
+  }
+  $created = FALSE;
+  if (!FieldConfig::loadByName('node', 'caisse', $name)) {
+    FieldConfig::create([
+      'field_storage' => $storage,
+      'bundle' => 'caisse',
+      'label' => 'Statut',
+      'required' => FALSE,
+      'default_value' => [['value' => 'en_confirmation']],
+    ])->save();
+    $created = TRUE;
+    $repo = \Drupal::service('entity_display.repository');
+    $repo->getFormDisplay('node', 'caisse', 'default')
+      ->setComponent($name, ['type' => 'options_select', 'weight' => 0])->save();
+    $repo->getViewDisplay('node', 'caisse', 'default')
+      ->setComponent($name, ['type' => 'list_default', 'label' => 'above', 'weight' => 0])->save();
+  }
+
+  // Lignes existantes sans statut → en_confirmation.
+  $node_storage = \Drupal::entityTypeManager()->getStorage('node');
+  $ids = \Drupal::entityQuery('node')->accessCheck(FALSE)
+    ->condition('type', 'caisse')
+    ->notExists($name)
+    ->execute();
+  $n = 0;
+  foreach (array_chunk(array_values($ids), 100) as $chunk) {
+    foreach ($node_storage->loadMultiple($chunk) as $entry) {
+      $entry->set($name, 'en_confirmation');
+      $entry->setNewRevision(FALSE);
+      $entry->save();
+      $n++;
+    }
+  }
+
+  drupal_flush_all_caches();
+  return t('Caisse statut : champ @c, @n ligne(s) mises « En cours ».', ['@c' => $created ? 'créé' : 'déjà présent', '@n' => $n]);
+}

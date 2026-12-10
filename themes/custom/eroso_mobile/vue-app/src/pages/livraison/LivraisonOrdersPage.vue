@@ -7,7 +7,7 @@
             <i class="ri-menu-2-line ri-lg"></i>
           </button>
           <h1 class="text-lg font-semibold text-gray-900 truncate leading-tight">
-            {{ view === 'historique' ? 'Livraisons' : 'Commandes à livrer' }}
+            {{ view === 'historique' ? 'Livraisons' : 'Commandes' }}
             <span class="text-gray-400">({{ view === 'historique' ? histTotal : total }})</span>
           </h1>
         </div>
@@ -44,7 +44,7 @@
         <input
           v-model="searchQuery"
           type="search"
-          placeholder="Titre, notes, client, n° (boutique et sur commande)…"
+          placeholder="Commande, client, notes, produit ou SKU…"
           class="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-sky-200"
         />
       </div>
@@ -66,16 +66,38 @@
           </button>
         </div>
         <select
-          v-model="etape"
+          v-model="statusFilter"
+          aria-label="Filtrer par statut"
           class="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white text-gray-700"
           @change="fetchRows(false)"
         >
-          <option v-for="e in etapes" :key="e.id" :value="e.id">{{ e.label }}</option>
+          <option value="">Tous les statuts</option>
+          <option value="etape:a_envoyer">À envoyer</option>
+          <option value="etape:en_cours">Chez le livreur</option>
+          <option v-for="(label, value) in statusOptions" :key="value" :value="value">{{ label }}</option>
+          <option value="sans_statut">Sans statut</option>
         </select>
-        <label v-if="rows.length" class="ml-auto flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
-          <input type="checkbox" class="w-4 h-4 accent-sky-600" :checked="allVisibleSelected" @change="toggleAllVisible" />
-          Tout sélectionner
-        </label>
+        <div class="ml-auto flex items-center gap-3">
+          <button
+            v-if="selectedCount"
+            type="button"
+            :class="[
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border transition-colors',
+              showSelectedOnly
+                ? 'bg-sky-600 border-sky-600 text-white hover:bg-sky-700'
+                : 'bg-white border-sky-300 text-sky-700 hover:bg-sky-50',
+            ]"
+            :aria-pressed="showSelectedOnly"
+            @click="showSelectedOnly = !showSelectedOnly"
+          >
+            <i :class="showSelectedOnly ? 'ri-list-check' : 'ri-checkbox-multiple-line'"></i>
+            {{ showSelectedOnly ? 'Retour à la liste' : `Afficher la sélection (${selectedCount})` }}
+          </button>
+          <label v-if="selectableRows.length" class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+            <input type="checkbox" class="w-4 h-4 accent-sky-600" :checked="allVisibleSelected" @change="toggleAllVisible" />
+            Tout sélectionner
+          </label>
+        </div>
       </div>
 
       <div v-if="notice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-sm mb-3 flex items-start gap-2">
@@ -91,18 +113,25 @@
           <i class="ri-loader-4-line animate-spin text-3xl"></i>
         </div>
 
-        <p v-else-if="!rows.length && !error" class="py-12 text-center text-sm text-gray-400">Aucune commande.</p>
+        <div v-if="showSelectedOnly" class="bg-sky-50 border border-sky-200 text-sky-800 rounded-xl px-3 py-2 text-sm flex items-center gap-2">
+          <i class="ri-filter-3-line"></i>
+          <span class="flex-1">Affichage des {{ selectedCount }} commande(s) sélectionnée(s)</span>
+          <button type="button" class="text-xs font-semibold hover:underline" @click="showSelectedOnly = false">Retour à la liste</button>
+        </div>
+
+        <p v-else-if="!rows.length && !error && !loading" class="py-12 text-center text-sm text-gray-400">Aucune commande.</p>
 
         <article
-          v-for="row in rows"
+          v-for="row in displayedRows"
           :key="keyOf(row)"
           :class="[
-            'bg-white border rounded-2xl shadow-sm p-4 cursor-pointer flex gap-3',
+            'bg-white border rounded-2xl shadow-sm p-4 flex gap-3',
+            isSelectable(row) && 'cursor-pointer',
             isSelected(row) ? 'border-sky-400 ring-2 ring-sky-100' : 'border-gray-100 hover:border-sky-200',
           ]"
           @click="toggleRow(row)"
         >
-          <label class="pt-0.5 -m-2 p-2 shrink-0 cursor-pointer" @click.stop>
+          <label v-if="isSelectable(row)" class="pt-0.5 -m-2 p-2 shrink-0 cursor-pointer" @click.stop>
             <input type="checkbox" class="w-5 h-5 accent-sky-600" :checked="isSelected(row)" @change="toggleRow(row)" />
           </label>
           <div class="min-w-0 flex-1">
@@ -131,7 +160,7 @@
             </p>
             <p v-if="row.notes" class="text-xs text-gray-500 mt-0.5 line-clamp-3 break-words whitespace-pre-line">{{ row.notes }}</p>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-gray-400">
-              <span>{{ formatDateTime(row.created) }}</span>
+              <span>Modifiée le {{ formatDateTime(row.changed ?? row.created) }}</span>
               <span v-if="row.livraison" class="text-sky-700 font-semibold">
                 <i class="ri-truck-line"></i> {{ row.livraison.livreur_nom }}
                 <template v-if="row.livraison.livreur_telephone"> · {{ row.livraison.livreur_telephone }}</template>
@@ -154,7 +183,7 @@
           </div>
         </article>
 
-        <div v-if="hasMore && !loading" class="text-center">
+        <div v-if="hasMore && !loading && !showSelectedOnly" class="text-center">
           <button
             type="button"
             class="px-4 py-2 rounded-lg text-sm font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50"
@@ -247,7 +276,9 @@
         <button
           v-if="canEdit"
           type="button"
-          class="px-4 py-2 rounded-lg bg-sky-500 text-white text-sm font-bold hover:bg-sky-400 text-left leading-tight"
+          class="px-4 py-2 rounded-lg bg-sky-500 text-white text-sm font-bold hover:bg-sky-400 text-left leading-tight disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-sky-500"
+          :disabled="!dispatchItems.length"
+          :title="dispatchItems.length ? '' : 'Aucune commande « à envoyer » dans la sélection'"
           @click="openForm"
         >
           Envoyer au livreur
@@ -262,7 +293,7 @@
     <div v-if="formOpen" class="fixed inset-0 z-[60] bg-black/40 flex items-end sm:items-center justify-center" @click.self="closeForm">
       <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between px-5 pt-4 pb-2">
-          <h2 class="text-base font-bold text-gray-900">Livraison de {{ selectedCount }} commande(s)</h2>
+          <h2 class="text-base font-bold text-gray-900">Livraison de {{ dispatchItems.length }} commande(s)</h2>
           <button type="button" class="p-1 text-gray-400 hover:text-gray-600" :disabled="saving" @click="closeForm">
             <i class="ri-close-line text-xl"></i>
           </button>
@@ -270,11 +301,31 @@
         <div class="mx-5 mb-2 rounded-xl bg-sky-50 border border-sky-100 px-4 py-3">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-sky-800 uppercase tracking-wide">Montant total</span>
-            <span class="text-xl font-black text-sky-700">{{ formatPrice(selectedTotal) }} Ar</span>
+            <span class="text-xl font-black text-sky-700">{{ formatPrice(dispatchTotal) }} Ar</span>
           </div>
           <p class="text-xs text-gray-500 mt-1">
             Les commandes « à envoyer » passeront en <b>Envoi livreur</b> (boutique) / <b>En livraison</b> (sur commande).
           </p>
+        </div>
+        <div v-if="movedItems.length" class="mx-5 mb-2 rounded-xl bg-orange-50 border border-orange-200 px-4 py-3 text-xs text-orange-800">
+          <p class="font-semibold">
+            {{ movedItems.length }} commande(s) déjà chez un livreur : elles seront retirées de leur livraison actuelle et confiées à ce livreur.
+          </p>
+          <ul class="mt-1 space-y-0.5">
+            <li v-for="r in movedItems.slice(0, 8)" :key="keyOf(r)">
+              #{{ r.nid }} · {{ statusLabel(r) }} · {{ r.livraison?.livreur_nom || 'livreur' }}
+            </li>
+            <li v-if="movedItems.length > 8">… et {{ movedItems.length - 8 }} autre(s)</li>
+          </ul>
+        </div>
+        <div v-if="keptStatusItems.length" class="mx-5 mb-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-800">
+          <p class="font-semibold">
+            {{ keptStatusItems.length }} commande(s) ne sont pas « à envoyer » : elles seront ajoutées à la livraison sans changer de statut.
+          </p>
+          <ul class="mt-1 space-y-0.5">
+            <li v-for="r in keptStatusItems.slice(0, 8)" :key="keyOf(r)">#{{ r.nid }} · {{ statusLabel(r) }}</li>
+            <li v-if="keptStatusItems.length > 8">… et {{ keptStatusItems.length - 8 }} autre(s)</li>
+          </ul>
         </div>
 
         <div class="px-5 py-4 space-y-4">
@@ -346,7 +397,7 @@ import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/order
 import { getUserRoles } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
-// Route : /livraison/commandes?space=total|boutique|commande&etape=a_envoyer|en_cours|all&vue=historique
+// Route : /livraison/commandes?space=total|boutique|commande&etape=a_envoyer|en_cours&statut=valeur_machine&vue=historique
 const route = useRoute();
 const router = useRouter();
 const uiStore = useUIStore();
@@ -361,13 +412,9 @@ const tabs = [
   { id: 'boutique', label: 'Boutique', activeText: 'text-emerald-700' },
   { id: 'commande', label: 'Sur commande', activeText: 'text-indigo-700' },
 ];
-const etapes = [
-  { id: 'a_envoyer', label: 'À envoyer' },
-  { id: 'en_cours', label: 'Chez le livreur' },
-  { id: 'all', label: 'Tout' },
-];
 const BOUTIQUE_STATUS_LABELS = {
   sortie: 'Sortie',
+  avance_payer: 'Avance payée',
   envoi_livreur: 'Envoi livreur',
   livre_np: 'Livré non payé',
   livre_p: 'Livré payé',
@@ -380,7 +427,18 @@ const canEdit = roles.includes('administrator') || roles.includes('content_edito
 const q = route.query;
 const view = ref(q.vue === 'historique' ? 'historique' : 'commandes');
 const tab = ref(tabs.some((t) => t.id === q.space) ? q.space : 'total');
-const etape = ref(etapes.some((e) => e.id === q.etape) ? q.etape : 'a_envoyer');
+const allStatusLabels = { ...COMMANDE_STATUS_LABELS, ...BOUTIQUE_STATUS_LABELS };
+const statusFilter = ref('');
+if (q.statut === 'sans_statut' || (typeof q.statut === 'string' && Object.hasOwn(allStatusLabels, q.statut))) {
+  statusFilter.value = q.statut;
+} else if (q.etape === 'a_envoyer' || q.etape === 'en_cours') {
+  statusFilter.value = `etape:${q.etape}`;
+}
+const statusOptions = computed(() => ({
+  total: allStatusLabels,
+  boutique: BOUTIQUE_STATUS_LABELS,
+  commande: COMMANDE_STATUS_LABELS,
+})[tab.value]);
 const searchQuery = ref(typeof q.search === 'string' ? q.search : '');
 
 const rows = ref([]);
@@ -432,7 +490,30 @@ const selectedItems = computed(() => [...selected.value.values()]);
 const selectedBoutique = computed(() => selectedItems.value.filter((r) => r.space === 'boutique'));
 const selectedCommande = computed(() => selectedItems.value.filter((r) => r.space === 'commande'));
 const selectedTotal = computed(() => selectedItems.value.reduce((s, r) => s + (Number(r.total) || 0), 0));
-const allVisibleSelected = computed(() => rows.value.length > 0 && rows.value.every((r) => selected.value.has(keyOf(r))));
+// Tous les statuts sont cochables sauf les commandes déjà payées (Livré payé / Payée reçue).
+// À l'envoi, seules les commandes « à envoyer » changent de statut ; les autres sont
+// rattachées à la livraison sans changement de statut (comportement du serveur).
+const dispatchItems = computed(() => selectedItems.value.filter(isSelectable));
+const movedItems = computed(() => dispatchItems.value.filter((r) => r.livraison));
+const keptStatusItems = computed(() => dispatchItems.value.filter((r) => !canDispatch(r) && !r.livraison));
+const dispatchTotal = computed(() => dispatchItems.value.reduce((s, r) => s + (Number(r.total) || 0), 0));
+// « Afficher la sélection » : toutes les commandes cochées, hors filtres / recherche.
+const showSelectedOnly = ref(false);
+const displayedRows = computed(() => (showSelectedOnly.value ? selectedItems.value : rows.value));
+watch(selectedCount, (n) => {
+  if (!n) showSelectedOnly.value = false;
+});
+const selectableRows = computed(() => displayedRows.value.filter(isSelectable));
+const allVisibleSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every(isSelected));
+
+const PAID_STATUSES = { boutique: ['livre_p', 'payer', 'finalisee'], commande: ['payer_recue'] };
+function isSelectable(row) {
+  return !(PAID_STATUSES[row.space] || []).includes(row.status);
+}
+
+function canDispatch(row) {
+  return row.status === (row.space === 'boutique' ? 'sortie' : 'recue_a_mada');
+}
 
 function keyOf(row) {
   return `${row.space}-${row.nid}`;
@@ -441,6 +522,7 @@ function isSelected(row) {
   return selected.value.has(keyOf(row));
 }
 function toggleRow(row) {
+  if (!isSelectable(row)) return;
   const next = new Map(selected.value);
   const k = keyOf(row);
   if (next.has(k)) next.delete(k);
@@ -449,8 +531,8 @@ function toggleRow(row) {
 }
 function toggleAllVisible() {
   const next = new Map(selected.value);
-  if (allVisibleSelected.value) rows.value.forEach((r) => next.delete(keyOf(r)));
-  else rows.value.forEach((r) => next.set(keyOf(r), r));
+  if (allVisibleSelected.value) selectableRows.value.forEach((r) => next.delete(keyOf(r)));
+  else selectableRows.value.forEach((r) => next.set(keyOf(r), r));
   selected.value = next;
 }
 function clearSelection() {
@@ -459,7 +541,7 @@ function clearSelection() {
 
 function searchParam() {
   const s = searchQuery.value.trim();
-  return s.length >= 2 ? s : '';
+  return s.length >= 2 || /^\d$/.test(s) ? s : '';
 }
 
 function histSearchParam() {
@@ -471,13 +553,17 @@ function syncUrl() {
   const query = {};
   if (view.value === 'historique') query.vue = 'historique';
   if (tab.value !== 'total') query.space = tab.value;
-  if (etape.value !== 'a_envoyer') query.etape = etape.value;
+  if (statusFilter.value.startsWith('etape:')) query.etape = statusFilter.value.slice(6);
+  else if (statusFilter.value) query.statut = statusFilter.value;
   if (searchParam()) query.search = searchParam();
   if (view.value === 'historique' && histSearchParam()) query.hsearch = histSearchParam();
   router.replace({ path: route.path, query });
 }
 
 async function fetchRows(append = false) {
+  if (append && searchTimer !== null) return;
+  clearTimeout(searchTimer);
+  searchTimer = null;
   const id = ++requestId;
   if (append) loadingMore.value = true;
   else {
@@ -487,7 +573,9 @@ async function fetchRows(append = false) {
   error.value = '';
   const nextPage = append ? page.value + 1 : 0;
   try {
-    const params = { space: tab.value, etape: etape.value, page: nextPage, limit: PAGE_SIZE };
+    const params = { space: tab.value, etape: 'tous', page: nextPage, limit: PAGE_SIZE };
+    if (statusFilter.value.startsWith('etape:')) params.etape = statusFilter.value.slice(6);
+    else if (statusFilter.value) params.statut = statusFilter.value;
     if (searchParam()) params.search = searchParam();
     const res = await getLivraisonOrders(params);
     if (id !== requestId) return;
@@ -550,11 +638,15 @@ function setView(id) {
 function setTab(id) {
   if (tab.value === id) return;
   tab.value = id;
+  if (Object.hasOwn(allStatusLabels, statusFilter.value) && !Object.hasOwn(statusOptions.value, statusFilter.value)) {
+    statusFilter.value = '';
+  }
   fetchRows(false);
 }
 
 function openForm() {
-  Object.assign(form, { livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: selectedCount.value, notes: '' });
+  if (!dispatchItems.value.length) return;
+  Object.assign(form, { livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: dispatchItems.value.length, notes: '' });
   formError.value = '';
   formOpen.value = true;
   loadLivreurs();
@@ -569,7 +661,8 @@ async function saveForm() {
   if (saving.value || !livreurReady.value) return;
   saving.value = true;
   formError.value = '';
-  const items = selectedItems.value.map((r) => ({ space: r.space, nid: r.nid }));
+  const items = dispatchItems.value.map((r) => ({ space: r.space, nid: r.nid }));
+  const sentKeys = new Set(dispatchItems.value.map(keyOf));
   try {
     const res = await createLivraison({
       items,
@@ -583,16 +676,19 @@ async function saveForm() {
     if (!data.livraison) throw new Error(data.message || "Erreur à l'enregistrement.");
     const errs = data.errors || [];
     const failed = new Set(errs.map((e) => `${e.space}-${e.nid}`));
+    // Garder cochées les commandes en erreur et celles non envoyées (pas « à envoyer »).
     const next = new Map();
     selectedItems.value.forEach((r) => {
-      if (failed.has(keyOf(r))) next.set(keyOf(r), r);
+      if (failed.has(keyOf(r)) || !sentKeys.has(keyOf(r))) next.set(keyOf(r), r);
     });
     selected.value = next;
     if (errs.length) {
       formError.value = `Livraison #${data.livraison.nid} créée, mais ${errs.length} commande(s) en erreur :\n${errs.map((e) => `#${e.nid} : ${e.message}`).join('\n')}`;
     } else {
       formOpen.value = false;
-      notice.value = `Livraison #${data.livraison.nid} enregistrée : ${items.length} commande(s) confiée(s) à ${nom}.`;
+      const moved = Array.isArray(data.moved) ? new Set(data.moved.map((m) => m.nid)).size : 0;
+      notice.value = `Livraison #${data.livraison.nid} enregistrée : ${items.length} commande(s) confiée(s) à ${nom}.`
+        + (moved ? ` ${moved} retirée(s) de leur ancienne livraison.` : '');
     }
     fetchRows(false);
   } catch (e) {
@@ -631,10 +727,12 @@ function formatDateTime(ts) {
   });
 }
 
-watch(searchQuery, (now, prev) => {
-  if (searchTimer) clearTimeout(searchTimer);
-  if (now.trim().length < 2 && (prev || '').trim().length < 2) return;
-  searchTimer = setTimeout(() => fetchRows(false), 400);
+watch(searchParam, () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    if (view.value === 'commandes') fetchRows(false);
+  }, 400);
 });
 
 watch(histSearch, (now, prev) => {

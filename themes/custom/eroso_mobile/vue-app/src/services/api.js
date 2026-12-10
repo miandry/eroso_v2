@@ -303,6 +303,11 @@ export function setOrderAvance({ space, nid, avance, note = '' }) {
   return api.post('api_solutions/api/v2/mz_eroso/caisse/avance', { space, nid, avance, note });
 }
 
+/** Statut d'une ligne de caisse : en_confirmation | payement_recue | cancel (cancel retire le montant de l'avance). */
+export function setCaisseStatus(nid, status) {
+  return api.post('api_solutions/api/v2/mz_eroso/caisse/status', { nid, status });
+}
+
 /** Mise à jour groupée notes / date de paiement. payload: { items, notes, notes_mode, date_paiement, clear_date_paiement } */
 export function bulkUpdateFinanceOrders(payload) {
   return api.post('api_solutions/api/v2/mz_eroso/finance/orders/bulk_update', payload);
@@ -430,6 +435,30 @@ export function transferOrderCommandeToBoutique(data) {
 export function updateOrderCommandeCartPrice(payload) {
   // payload: { order_nid, cart_nid, prix_unitaire, token? }
   return api.post('/api/v2/order-commande/update-cart-price', {
+    ...payload,
+    token: payload.token || localStorage.getItem('token') || '',
+  });
+}
+
+export function updateOrderCommandeCartQuantity(payload) {
+  // payload: { order_nid, cart_nid, quantite, token? }
+  return api.post('/api/v2/order-commande/update-cart-quantity', {
+    ...payload,
+    token: payload.token || localStorage.getItem('token') || '',
+  });
+}
+
+export function deleteOrderCommandeCartLine(payload) {
+  // payload: { order_nid, cart_nid, token? }
+  return api.post('/api/v2/order-commande/delete-cart-line', {
+    ...payload,
+    token: payload.token || localStorage.getItem('token') || '',
+  });
+}
+
+export function addOrderCommandeCartLine(payload) {
+  // payload: { order_nid, product_nid, quantite, prix_unitaire?, attributes?, token? }
+  return api.post('/api/v2/order-commande/add-cart-line', {
     ...payload,
     token: payload.token || localStorage.getItem('token') || '',
   });

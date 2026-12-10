@@ -99,6 +99,10 @@
             <option value="boutique">Boutique</option>
             <option value="commande">Sur commande</option>
           </select>
+          <select v-model="filters.status" class="px-3 py-2 border border-gray-200 rounded-lg text-sm">
+            <option value="">Tous statuts</option>
+            <option v-for="(s, key) in CAISSE_STATUS" :key="key" :value="key">{{ s.label }}</option>
+          </select>
           <input v-model.trim="filters.q" type="search" placeholder="N° commande, client, note…" class="flex-1 min-w-[10rem] px-3 py-2 border border-gray-200 rounded-lg text-sm" @keydown.enter.prevent="loadEntries">
           <button type="button" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 text-white" @click="loadEntries">Filtrer</button>
         </div>
@@ -106,6 +110,10 @@
           <div class="flex-1 rounded-xl bg-green-50 p-3">
             <p class="text-[11px] font-bold text-green-700 uppercase">Total encaissé</p>
             <p class="text-xl font-black text-green-800">{{ formatPrice(totalMontant) }} Ar</p>
+            <p v-if="byStatus" class="text-[11px] text-gray-600 mt-1">
+              Reçue {{ formatPrice(byStatus.payement_recue) }} · En cours {{ formatPrice(byStatus.en_confirmation) }}
+              <template v-if="byStatus.cancel"> · Annulée {{ formatPrice(byStatus.cancel) }}</template>
+            </p>
           </div>
           <div class="flex-1 rounded-xl bg-gray-50 p-3">
             <p class="text-[11px] font-bold text-gray-500 uppercase">Mouvements</p>
@@ -119,13 +127,16 @@
       <p v-else-if="listError" class="bg-red-50 text-red-700 rounded-xl px-4 py-3 text-sm">{{ listError }}</p>
       <p v-else-if="!rows.length" class="bg-white rounded-2xl p-6 text-center text-gray-500 border border-gray-200">Aucun mouvement de caisse sur cette période.</p>
       <div v-else class="space-y-2">
-        <article v-for="row in rows" :key="row.nid" class="bg-white rounded-2xl border border-gray-200 p-3 flex items-start justify-between gap-3">
+        <article v-for="row in rows" :key="row.nid" :class="['bg-white rounded-2xl border border-gray-200 p-3 flex items-start justify-between gap-3', row.status === 'cancel' ? 'opacity-60' : '']">
           <div class="min-w-0">
             <p class="text-sm font-semibold text-gray-900">
               <span :class="['text-[11px] font-bold px-2 py-0.5 rounded-full mr-1', row.type === 'modification' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-700']">
                 {{ row.type === 'modification' ? 'Modification' : 'Avance' }}
               </span>
-              {{ row.order?.client || row.order?.title || 'Commande supprimée' }}
+              <span v-if="hasStatus" :class="['text-[11px] font-bold px-2 py-0.5 rounded-full mr-1', statusOf(row).cls]">
+                {{ statusOf(row).label }}
+              </span>
+              <span :class="row.status === 'cancel' ? 'line-through' : ''">{{ row.order?.client || row.order?.title || 'Commande supprimée' }}</span>
             </p>
             <p class="text-xs text-gray-500 mt-1">
               {{ formatDate(row.created) }} · {{ row.author || '—' }}
@@ -136,13 +147,42 @@
               </template>
             </p>
             <p v-if="row.note" class="text-xs text-gray-600 mt-1">{{ row.note }}</p>
+            <div v-if="hasStatus" class="mt-2 flex flex-wrap items-center gap-1.5">
+              <template v-if="confirmCancel === row.nid">
+                <span class="text-xs text-red-700">Retirer {{ formatPrice(row.montant) }} Ar de l'avance de la commande ?</span>
+                <button type="button" class="px-2 py-1 rounded-lg text-xs font-bold bg-red-600 text-white disabled:opacity-50" :disabled="statusSaving" @click="changeStatus(row, 'cancel')">Oui, annuler</button>
+                <button type="button" class="px-2 py-1 rounded-lg text-xs bg-gray-100" @click="confirmCancel = null">Non</button>
+              </template>
+              <template v-else>
+                <div class="inline-flex rounded-lg bg-gray-100 p-0.5" role="group" aria-label="Statut">
+                  <button
+                    v-for="(s, key) in CAISSE_STATUS"
+                    :key="key"
+                    type="button"
+                    :class="[
+                      'px-2.5 py-1 rounded-md text-xs font-semibold disabled:opacity-50',
+                      (row.status || 'en_confirmation') === key ? s.on : 'text-gray-600 hover:bg-white',
+                    ]"
+                    :aria-pressed="(row.status || 'en_confirmation') === key"
+                    :disabled="statusSaving || (row.status || 'en_confirmation') === key"
+                    @click="key === 'cancel' ? (confirmCancel = row.nid) : changeStatus(row, key)"
+                  >
+                    <i v-if="statusSaving && savingRow === row.nid && pendingStatus === key" class="ri-loader-4-line animate-spin"></i>
+                    {{ s.label }}
+                  </button>
+                </div>
+              </template>
+            </div>
+            <p v-if="statusMsg.nid === row.nid" :class="['text-xs mt-1', statusMsg.ok ? 'text-green-700' : 'text-red-600']">{{ statusMsg.text }}</p>
           </div>
           <div class="text-right shrink-0">
             <p :class="['text-base font-black', row.montant < 0 ? 'text-red-600' : 'text-green-700']">
               {{ row.montant > 0 ? '+' : '' }}{{ formatPrice(row.montant) }} Ar
             </p>
             <p class="text-[11px] text-gray-500">Avance totale : {{ formatPrice(row.avance_total) }} Ar</p>
-            <button v-if="row.order" type="button" class="text-[11px] text-blue-600 font-semibold" @click="pickOrder(row.order)">Modifier</button>
+            <div class="flex flex-col items-end gap-0.5 mt-1">
+              <button v-if="row.order && row.status !== 'cancel'" type="button" class="text-[11px] text-blue-600 font-semibold" @click="pickOrder(row.order)">Modifier</button>
+            </div>
           </div>
         </article>
         <button v-if="rows.length < count" type="button" class="w-full py-2 text-sm text-blue-600" @click="loadMore">Voir plus</button>
@@ -155,7 +195,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useUIStore } from '../../stores/useUIStore';
-import { getCaisseEntries, getCaisseOrder, setOrderAvance, getApiErrorMessage } from '../../services/api';
+import { getCaisseEntries, getCaisseOrder, setOrderAvance, setCaisseStatus, getApiErrorMessage } from '../../services/api';
 import { getOrderLocalStatusLabel } from '../orderLocalShared';
 
 const uiStore = useUIStore();
@@ -169,6 +209,7 @@ const filters = ref({
   date_from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)),
   date_to: ymd(now),
   space: '',
+  status: '',
   q: '',
 });
 const rows = ref([]);
@@ -177,6 +218,20 @@ const totalMontant = ref(0);
 const page = ref(0);
 const loading = ref(false);
 const listError = ref('');
+const byStatus = ref(null);
+const hasStatus = ref(false);
+
+const CAISSE_STATUS = {
+  en_confirmation: { label: 'En cours', cls: 'bg-amber-100 text-amber-800', on: 'bg-amber-500 text-white' },
+  payement_recue: { label: 'Reçue', cls: 'bg-green-100 text-green-700', on: 'bg-green-600 text-white' },
+  cancel: { label: 'Annulée', cls: 'bg-red-100 text-red-700', on: 'bg-red-600 text-white' },
+};
+const statusOf = (row) => CAISSE_STATUS[row.status] || CAISSE_STATUS.en_confirmation;
+const confirmCancel = ref(null);
+const statusSaving = ref(false);
+const savingRow = ref(null);
+const pendingStatus = ref('');
+const statusMsg = ref({ nid: null, ok: true, text: '' });
 
 const form = ref({ space: 'commande', nid: '', mode: 'ajouter', amount: '', note: '' });
 const order = ref(null);
@@ -232,6 +287,8 @@ async function loadEntries() {
     rows.value = data.rows || [];
     count.value = data.count || 0;
     totalMontant.value = data.total_montant || 0;
+    byStatus.value = data.total_by_status || null;
+    hasStatus.value = !!data.has_status;
   } catch (e) {
     listError.value = getApiErrorMessage(e, 'Impossible de charger la caisse.');
   } finally {
@@ -274,6 +331,26 @@ function pickOrder(o) {
   form.value.nid = String(o.nid);
   loadOrder();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function changeStatus(row, status) {
+  if (statusSaving.value) return;
+  statusSaving.value = true;
+  savingRow.value = row.nid;
+  pendingStatus.value = status;
+  try {
+    const { data } = await setCaisseStatus(row.nid, status);
+    confirmCancel.value = null;
+    if (order.value && data.order && order.value.nid === data.order.nid) order.value = data.order;
+    await loadEntries();
+    statusMsg.value = { nid: row.nid, ok: true, text: data.message || 'Statut mis à jour.' };
+  } catch (e) {
+    statusMsg.value = { nid: row.nid, ok: false, text: getApiErrorMessage(e, 'Échec du changement de statut.') };
+  } finally {
+    statusSaving.value = false;
+    savingRow.value = null;
+    pendingStatus.value = '';
+  }
 }
 
 async function save() {

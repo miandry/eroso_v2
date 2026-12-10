@@ -43,6 +43,58 @@
         </button>
       </div>
 
+      <!-- Filtrer par produits -->
+      <div class="relative mb-3">
+        <i class="ri-price-tag-3-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <input
+          v-model="productQuery"
+          type="search"
+          placeholder="Filtrer par produits (boutique et sur commande)…"
+          class="w-full pl-9 pr-9 py-2.5 border border-gray-200 rounded-xl text-base sm:text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-amber-200"
+          @focus="showProductSuggestions = productSuggestions.length > 0"
+          @blur="hideProductSuggestionsSoon"
+          @keydown.esc="showProductSuggestions = false"
+        />
+        <i v-if="productSearching" class="ri-loader-4-line animate-spin absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <div
+          v-if="showProductSuggestions && productQuery.trim().length >= 2"
+          class="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg max-h-72 overflow-y-auto"
+        >
+          <p v-if="!productSearching && !productSuggestions.length" class="px-3 py-2 text-sm text-gray-400">Aucun produit.</p>
+          <button
+            v-for="p in productSuggestions"
+            :key="`${p.bundle}-${p.nid}`"
+            type="button"
+            class="w-full text-left px-3 py-2 text-sm hover:bg-amber-50 flex items-center gap-2 disabled:opacity-50"
+            :disabled="isProductSelected(p)"
+            @mousedown.prevent="addProduct(p)"
+          >
+            <span class="flex-1 min-w-0 truncate text-gray-800">{{ p.title || `#${p.nid}` }}</span>
+            <span :class="['shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase', productBadgeClass(p.bundle)]">
+              {{ productBadgeLabel(p.bundle) }}
+            </span>
+            <i v-if="isProductSelected(p)" class="ri-check-line text-amber-600"></i>
+          </button>
+        </div>
+      </div>
+
+      <div v-if="selectedProducts.length" class="flex flex-wrap items-center gap-2 mb-3">
+        <span
+          v-for="p in selectedProducts"
+          :key="p.nid"
+          class="inline-flex items-center gap-1.5 max-w-full pl-2.5 pr-1 py-1 rounded-full bg-white border border-amber-200 text-xs text-gray-800"
+        >
+          <span class="truncate max-w-[14rem]">{{ p.title || `#${p.nid}` }}</span>
+          <span v-if="p.bundle" :class="['px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase', productBadgeClass(p.bundle)]">
+            {{ productBadgeLabel(p.bundle) }}
+          </span>
+          <button type="button" class="p-0.5 text-gray-400 hover:text-red-600" title="Retirer" @click="removeProduct(p.nid)">
+            <i class="ri-close-line"></i>
+          </button>
+        </span>
+        <button type="button" class="text-xs font-semibold text-amber-700 hover:underline" @click="clearProducts">Effacer</button>
+      </div>
+
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div class="inline-flex rounded-xl bg-gray-100 p-1">
           <button
@@ -59,15 +111,33 @@
             <span class="text-xs font-normal text-gray-400">{{ counts[t.id] ?? '' }}</span>
           </button>
         </div>
-        <label v-if="rows.length" class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            class="w-4 h-4 accent-amber-600"
-            :checked="allVisibleSelected"
-            @change="toggleAllVisible"
-          />
-          Tout sélectionner
-        </label>
+        <div class="flex items-center gap-3">
+          <button
+            v-if="selectedCount"
+            type="button"
+            :class="[
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border transition-colors',
+              showSelectedOnly
+                ? 'bg-amber-600 border-amber-600 text-white hover:bg-amber-700'
+                : 'bg-white border-amber-300 text-amber-700 hover:bg-amber-50',
+            ]"
+            :aria-pressed="showSelectedOnly"
+            :title="showSelectedOnly ? 'Afficher toutes les commandes' : 'Afficher toutes les commandes sélectionnées'"
+            @click="showSelectedOnly = !showSelectedOnly"
+          >
+            <i :class="showSelectedOnly ? 'ri-list-check' : 'ri-checkbox-multiple-line'"></i>
+            {{ showSelectedOnly ? 'Retour à la liste' : `Afficher la sélection (${selectedCount})` }}
+          </button>
+          <label v-if="displayedRows.length" class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              class="w-4 h-4 accent-amber-600"
+              :checked="allVisibleSelected"
+              @change="toggleAllVisible"
+            />
+            Tout sélectionner
+          </label>
+        </div>
       </div>
 
       <p v-if="activeClient" class="text-xs text-amber-700 mb-3">
@@ -88,12 +158,18 @@
           <i class="ri-loader-4-line animate-spin text-3xl"></i>
         </div>
 
-        <p v-else-if="!rows.length && !error" class="py-12 text-center text-sm text-gray-400">
-          {{ activeClient ? 'Aucune commande pour ce client.' : 'Aucune commande.' }}
+        <p v-else-if="!displayedRows.length && !error" class="py-12 text-center text-sm text-gray-400">
+          {{ activeClient || selectedProducts.length ? 'Aucune commande pour ces filtres.' : 'Aucune commande.' }}
         </p>
 
+        <div v-if="showSelectedOnly" class="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2 text-sm flex items-center gap-2">
+          <i class="ri-filter-3-line"></i>
+          <span class="flex-1">Affichage des {{ selectedCount }} commande(s) sélectionnée(s)</span>
+          <button type="button" class="text-xs font-semibold hover:underline" @click="showSelectedOnly = false">Retour à la liste</button>
+        </div>
+
         <article
-          v-for="row in rows"
+          v-for="row in displayedRows"
           :key="keyOf(row)"
           :class="[
             'bg-white border rounded-2xl shadow-sm p-4 cursor-pointer flex gap-3',
@@ -143,7 +219,7 @@
           </div>
         </article>
 
-        <div v-if="hasMore && !loading" class="text-center">
+        <div v-if="hasMore && !loading && !showSelectedOnly" class="text-center">
           <button
             type="button"
             class="px-4 py-2 rounded-lg text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
@@ -167,6 +243,15 @@
             {{ selectedBoutique.length }} boutique · {{ selectedCommande.length }} sur commande
           </span>
         </div>
+        <button
+          type="button"
+          :class="['px-3 py-2 rounded-lg text-sm hover:bg-gray-800', showSelectedOnly ? 'text-amber-400 font-semibold' : 'text-gray-300']"
+          :title="showSelectedOnly ? 'Afficher toutes les commandes' : 'Afficher seulement la sélection'"
+          @click="showSelectedOnly = !showSelectedOnly"
+        >
+          <i :class="showSelectedOnly ? 'ri-filter-off-line' : 'ri-filter-3-line'"></i>
+          {{ showSelectedOnly ? 'Tout' : 'Voir' }}
+        </button>
         <button type="button" class="px-3 py-2 rounded-lg text-sm text-gray-300 hover:bg-gray-800" @click="clearSelection">Vider</button>
         <button type="button" class="px-4 py-2 rounded-lg bg-amber-500 text-gray-900 text-sm font-bold hover:bg-amber-400 text-left leading-tight" @click="openForm">
           Modifier
@@ -277,6 +362,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   getFinanceOrders,
+  getLists,
   bulkUpdateFinanceOrders,
   saveItem,
   updateOrderLocalStatus,
@@ -285,7 +371,7 @@ import {
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS, statusOptions } from '../eroso_commande/orderCommandeShared';
 import { ORDER_LOCAL_STATUS_OPTIONS } from '../orderLocalShared';
 
-// Route : /dashboard/commandes?client=texte&space=total|boutique|commande
+// Route : /dashboard/commandes?client=texte&space=total|boutique|commande&products=1,2
 const route = useRoute();
 const router = useRouter();
 
@@ -323,6 +409,21 @@ const notice = ref('');
 let searchTimer = null;
 let requestId = 0;
 
+// Filtre par produits (boutique : product, sur commande : product_commande).
+const PRODUCT_BUNDLES = ['product', 'product_commande'];
+function parseProductIds(raw) {
+  const str = Array.isArray(raw) ? raw.join(',') : typeof raw === 'string' ? raw : '';
+  return [...new Set(str.split(',').map((v) => parseInt(v, 10)).filter((n) => n > 0))];
+}
+const selectedProducts = ref(parseProductIds(route.query.products).map((nid) => ({ nid, title: '', bundle: '' })));
+const productQuery = ref('');
+const productSuggestions = ref([]);
+const productSearching = ref(false);
+const showProductSuggestions = ref(false);
+let productTimer = null;
+let productSearchId = 0;
+let productBlurTimer = null;
+
 // Sélection type « panier » : conservée entre onglets / recherches, et
 // en sessionStorage pour survivre à l'ouverture du détail d'une commande.
 const SELECTION_KEY = 'eroso_dashboard_commandes_selection';
@@ -350,12 +451,21 @@ const formError = ref('');
 const form = reactive({ statusBoutique: '', statusCommande: '', notes: '', notesMode: 'append', datePaiement: '', clearDate: false });
 
 const hasMore = computed(() => rows.value.length < total.value);
+// « Voir la sélection » : n'afficher que les commandes cochées (tous onglets / pages).
+const showSelectedOnly = ref(false);
+const displayedRows = computed(() => (showSelectedOnly.value ? selectedItems.value : rows.value));
+watch(
+  () => selected.value.size,
+  (n) => {
+    if (!n) showSelectedOnly.value = false;
+  },
+);
 const selectedCount = computed(() => selected.value.size);
 const selectedItems = computed(() => [...selected.value.values()]);
 const selectedBoutique = computed(() => selectedItems.value.filter((r) => r.space === 'boutique'));
 const selectedCommande = computed(() => selectedItems.value.filter((r) => r.space === 'commande'));
 const selectedTotal = computed(() => sumTotal(selectedItems.value));
-const allVisibleSelected = computed(() => rows.value.length > 0 && rows.value.every((r) => selected.value.has(keyOf(r))));
+const allVisibleSelected = computed(() => displayedRows.value.length > 0 && displayedRows.value.every((r) => selected.value.has(keyOf(r))));
 const formHasChanges = computed(
   () =>
     (selectedBoutique.value.length && form.statusBoutique) ||
@@ -387,8 +497,8 @@ function toggleRow(row) {
 
 function toggleAllVisible() {
   const next = new Map(selected.value);
-  if (allVisibleSelected.value) rows.value.forEach((r) => next.delete(keyOf(r)));
-  else rows.value.forEach((r) => next.set(keyOf(r), r));
+  if (allVisibleSelected.value) displayedRows.value.forEach((r) => next.delete(keyOf(r)));
+  else displayedRows.value.forEach((r) => next.set(keyOf(r), r));
   selected.value = next;
 }
 
@@ -401,10 +511,80 @@ function clientParam() {
   return q.length >= 2 ? q : '';
 }
 
+function productsParam() {
+  return selectedProducts.value.map((p) => p.nid).join(',');
+}
+
+function productBadgeLabel(bundle) {
+  return bundle === 'product_commande' ? 'Sur commande' : 'Boutique';
+}
+
+function productBadgeClass(bundle) {
+  return bundle === 'product_commande' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700';
+}
+
+function isProductSelected(p) {
+  return selectedProducts.value.some((s) => s.nid === p.nid);
+}
+
+async function searchProducts(q) {
+  const id = ++productSearchId;
+  productSearching.value = true;
+  const params = `filters[title][val]=${encodeURIComponent(q)}&filters[title][op]=CONTAINS&offset=8`;
+  const results = await Promise.all(
+    PRODUCT_BUNDLES.map((bundle) =>
+      getLists('node', bundle, params)
+        .then((res) => {
+          const raw = res?.data?.rows ?? [];
+          return (Array.isArray(raw) ? raw : []).map((r) => ({
+            nid: parseInt(r?.nid ?? r?.id, 10),
+            title: String(r?.title ?? ''),
+            bundle,
+          }));
+        })
+        .catch(() => []),
+    ),
+  );
+  if (id !== productSearchId) return;
+  productSuggestions.value = results.flat().filter((p) => p.nid > 0);
+  productSearching.value = false;
+  showProductSuggestions.value = true;
+}
+
+function addProduct(p) {
+  if (!isProductSelected(p)) {
+    selectedProducts.value = [...selectedProducts.value, { nid: p.nid, title: p.title, bundle: p.bundle }];
+    fetchRows(false);
+  }
+  productQuery.value = '';
+  productSuggestions.value = [];
+  showProductSuggestions.value = false;
+}
+
+function removeProduct(nid) {
+  selectedProducts.value = selectedProducts.value.filter((p) => p.nid !== nid);
+  fetchRows(false);
+}
+
+function clearProducts() {
+  if (!selectedProducts.value.length) return;
+  selectedProducts.value = [];
+  fetchRows(false);
+}
+
+function hideProductSuggestionsSoon() {
+  if (productBlurTimer) clearTimeout(productBlurTimer);
+  productBlurTimer = setTimeout(() => {
+    showProductSuggestions.value = false;
+  }, 150);
+}
+
 function syncUrl() {
   const query = {};
   const client = clientParam();
   if (client) query.client = client;
+  const products = productsParam();
+  if (products) query.products = products;
   if (tab.value !== 'total') query.space = tab.value;
   router.replace({ path: route.path, query });
 }
@@ -423,6 +603,8 @@ async function fetchRows(append = false) {
     const params = { space: tab.value, page: nextPage, limit: PAGE_SIZE };
     const client = clientParam();
     if (client) params.client = client;
+    const products = productsParam();
+    if (products) params.products = products;
     const res = await getFinanceOrders(params);
     if (id !== requestId) return;
     const list = Array.isArray(res.data?.rows) ? res.data.rows : [];
@@ -430,6 +612,14 @@ async function fetchRows(append = false) {
     total.value = res.data?.total ?? rows.value.length;
     counts.value = res.data?.counts || {};
     activeClient.value = res.data?.client || '';
+    // Compléter titre / catalogue des puces (ex. restaurées depuis l'URL).
+    if (Array.isArray(res.data?.products) && res.data.products.length) {
+      const info = new Map(res.data.products.map((p) => [Number(p.nid), p]));
+      selectedProducts.value = selectedProducts.value.map((p) => {
+        const i = info.get(p.nid);
+        return i && (!p.title || !p.bundle) ? { ...p, title: p.title || i.title || '', bundle: p.bundle || i.bundle || '' } : p;
+      });
+    }
     page.value = nextPage;
     if (append && !list.length) total.value = rows.value.length;
     // Rafraîchir les données des commandes déjà sélectionnées.
@@ -548,6 +738,8 @@ async function saveForm() {
 }
 
 function setTab(id) {
+  if (tab.value === id && !showSelectedOnly.value) return;
+  showSelectedOnly.value = false;
   if (tab.value === id) return;
   tab.value = id;
   fetchRows(false);
@@ -613,8 +805,23 @@ watch(searchQuery, (q, prev) => {
   searchTimer = setTimeout(() => fetchRows(false), 400);
 });
 
+watch(productQuery, (q) => {
+  if (productTimer) clearTimeout(productTimer);
+  const term = q.trim();
+  if (term.length < 2) {
+    productSearchId++;
+    productSuggestions.value = [];
+    productSearching.value = false;
+    showProductSuggestions.value = false;
+    return;
+  }
+  productTimer = setTimeout(() => searchProducts(term), 300);
+});
+
 onMounted(() => fetchRows(false));
 onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer);
+  if (productTimer) clearTimeout(productTimer);
+  if (productBlurTimer) clearTimeout(productBlurTimer);
 });
 </script>

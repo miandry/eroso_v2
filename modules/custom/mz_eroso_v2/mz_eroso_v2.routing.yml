@@ -101,6 +101,30 @@ mz_eroso_v2.order_commande.update_cart_price:
     _access: 'TRUE'
   methods: [POST]
 
+mz_eroso_v2.order_commande.update_cart_quantity:
+  path: '/api/v2/order-commande/update-cart-quantity'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\OrderCommandeApiController::updateCartQuantity'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.order_commande.delete_cart_line:
+  path: '/api/v2/order-commande/delete-cart-line'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\OrderCommandeApiController::deleteCartLine'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.order_commande.add_cart_line:
+  path: '/api/v2/order-commande/add-cart-line'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\OrderCommandeApiController::addCartLine'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
 mz_eroso_v2.order_commande.transfer_to_boutique:
   path: '/api/v2/order-commande/transfer-to-boutique'
   defaults:
@@ -636,6 +660,14 @@ mz_eroso_v2.api.caisse.avance:
   path: '/api_solutions/api/v2/mz_eroso/caisse/avance'
   defaults:
     _controller: '\Drupal\mz_eroso_v2\Controller\CaisseController::setAvance'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.api.caisse.status:
+  path: '/api_solutions/api/v2/mz_eroso/caisse/status'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\CaisseController::setStatus'
   requirements:
     _access: 'TRUE'
   methods: [POST]

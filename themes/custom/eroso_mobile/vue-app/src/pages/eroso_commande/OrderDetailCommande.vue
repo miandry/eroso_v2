@@ -179,7 +179,55 @@
                     <span class="min-w-0 break-words">{{ line.productTitle || line.title }}</span>
                   </span>
                   <span class="tabular-nums text-gray-500 text-right whitespace-nowrap">
-                    {{ line.qty != null ? `×${line.qty}` : '' }}
+                    <form
+                      v-if="qtyEditCart != null && qtyEditCart === lineCartNid(line)"
+                      class="inline-flex items-center gap-1"
+                      @submit.prevent="saveLineQty(line)"
+                      @keyup.esc="cancelQtyEdit"
+                    >
+                      <input
+                        v-model="qtyDraft"
+                        type="number"
+                        min="1"
+                        step="1"
+                        inputmode="numeric"
+                        class="w-14 rounded-md border border-indigo-300 px-1.5 py-0.5 text-base sm:text-xs text-gray-900 text-right focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                        :disabled="savingQty"
+                        aria-label="Quantité"
+                      />
+                      <button
+                        type="submit"
+                        class="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        :disabled="savingQty"
+                        title="Enregistrer la quantité"
+                      >
+                        <i v-if="savingQty" class="ri-loader-4-line animate-spin"></i>
+                        <template v-else>OK</template>
+                      </button>
+                      <button
+                        type="button"
+                        class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-600 hover:bg-gray-200 disabled:opacity-50"
+                        :disabled="savingQty"
+                        title="Annuler"
+                        @click="cancelQtyEdit"
+                      >
+                        <i class="ri-close-line"></i>
+                      </button>
+                    </form>
+                    <template v-else>
+                      {{ line.qty != null ? `×${line.qty}` : '' }}
+                      <button
+                        v-if="canEditLinePrice && lineCartNid(line)"
+                        type="button"
+                        class="ml-0.5 inline-flex items-center gap-0.5 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                        title="Modifier la quantité"
+                        :disabled="savingQty"
+                        @click="startQtyEdit(line)"
+                      >
+                        <i class="ri-pencil-line text-xs"></i>
+                        Qté
+                      </button>
+                    </template>
                   </span>
                   <span class="font-semibold text-gray-900 tabular-nums text-right whitespace-nowrap inline-flex items-center gap-1 justify-end">
                     <template v-if="line.lineTotal != null">{{ formatPrice(line.lineTotal) }} Ar</template>
@@ -196,6 +244,12 @@
                   </span>
                 </div>
               </div>
+              <p
+                v-if="qtyError && qtyErrorCart === lineCartNid(line)"
+                class="mt-1 ml-[4.25rem] text-xs text-red-600"
+              >
+                {{ qtyError }}
+              </p>
               <div class="mt-1.5 ml-[4.25rem] flex flex-wrap items-center gap-2">
                 <span
                   :class="[
@@ -223,6 +277,17 @@
                   <i class="ri-pencil-line"></i>
                   Modifier prix
                 </button>
+                <button
+                  v-if="canEditLinePrice && lineCartNid(line) && order.cartLines.length > 1"
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                  title="Supprimer cette ligne"
+                  :disabled="deletingLine != null"
+                  @click="removeLine(line)"
+                >
+                  <i :class="deletingLine === lineCartNid(line) ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
+                  Supprimer
+                </button>
                 <label
                   v-if="canTransferToBoutique && line.nid && isLineTransferable(line)"
                   class="inline-flex items-center gap-1.5 text-[11px] text-indigo-700 ml-auto"
@@ -242,6 +307,130 @@
               </div>
             </li>
           </ul>
+
+          <p v-if="lineActionError" class="mt-2 text-xs text-red-600">{{ lineActionError }}</p>
+
+          <div v-if="canEditLinePrice" class="mt-3">
+            <button
+              v-if="!addOpen"
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-indigo-300 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+              @click="openAddPanel"
+            >
+              <i class="ri-add-line"></i>
+              Ajouter un article
+            </button>
+
+            <div v-else class="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="text-xs font-bold text-gray-800">Ajouter un article</h3>
+                <button type="button" class="p-1 text-gray-400 hover:text-gray-700" :disabled="addingLine" aria-label="Fermer" @click="closeAddPanel">
+                  <i class="ri-close-line text-lg"></i>
+                </button>
+              </div>
+
+              <template v-if="!addProduct">
+                <div class="relative">
+                  <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                  <input
+                    v-model="addQuery"
+                    type="search"
+                    placeholder="Rechercher un produit sur commande…"
+                    class="w-full pl-9 pr-9 py-2 border border-gray-200 rounded-lg text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                  />
+                  <i v-if="addSearching" class="ri-loader-4-line animate-spin absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                </div>
+                <p v-if="addQuery.trim().length >= 2 && !addSearching && !addResults.length" class="text-xs text-gray-400">Aucun produit.</p>
+                <ul v-if="addResults.length" class="max-h-64 overflow-y-auto divide-y divide-gray-100 rounded-lg border border-gray-100 bg-white">
+                  <li v-for="p in addResults" :key="p.nid">
+                    <button type="button" class="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-indigo-50" @click="pickAddProduct(p)">
+                      <span class="shrink-0 w-10 h-10 rounded-md bg-gray-100 border border-gray-200 overflow-hidden flex items-center justify-center">
+                        <img v-if="p.image" :src="p.image" :alt="p.title" class="w-full h-full object-cover" loading="lazy" />
+                        <i v-else class="ri-image-2-line text-gray-400"></i>
+                      </span>
+                      <span class="flex-1 min-w-0 text-sm text-gray-800 truncate">{{ p.title }}</span>
+                      <span class="shrink-0 text-xs font-semibold text-indigo-700 tabular-nums">{{ formatPrice(p.price) }} Ar</span>
+                    </button>
+                  </li>
+                </ul>
+              </template>
+
+              <form v-else class="space-y-3" @submit.prevent="submitAddLine">
+                <div class="flex items-center gap-3">
+                  <span class="shrink-0 w-12 h-12 rounded-md bg-gray-100 border border-gray-200 overflow-hidden flex items-center justify-center">
+                    <img v-if="addProduct.image" :src="addProduct.image" :alt="addProduct.title" class="w-full h-full object-cover" />
+                    <i v-else class="ri-image-2-line text-gray-400"></i>
+                  </span>
+                  <span class="flex-1 min-w-0 text-sm font-semibold text-gray-900 break-words">{{ addProduct.title }}</span>
+                  <button type="button" class="text-xs font-semibold text-indigo-700 hover:underline" :disabled="addingLine" @click="addProduct = null">Changer</button>
+                </div>
+
+                <div v-for="attr in addProduct.attributes" :key="attr.name">
+                  <span class="text-xs font-semibold text-gray-600">{{ attr.name }}</span>
+                  <div class="mt-1 flex flex-wrap gap-1.5">
+                    <button
+                      v-for="val in attr.values"
+                      :key="val"
+                      type="button"
+                      :class="[
+                        'px-2.5 py-1 rounded-lg border text-xs font-semibold',
+                        addSelection[attr.name] === val ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-indigo-300',
+                      ]"
+                      :disabled="addingLine"
+                      @click="chooseAddAttribute(attr.name, val)"
+                    >
+                      {{ val }}
+                      <span v-if="attr.details?.[val]?.price !== undefined" class="block text-[10px] font-medium opacity-80">{{ formatPrice(attr.details[val].price) }} Ar</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                  <label class="block text-xs font-semibold text-gray-600">
+                    Quantité
+                    <input
+                      v-model="addQty"
+                      type="number"
+                      min="1"
+                      step="1"
+                      inputmode="numeric"
+                      required
+                      class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm bg-white"
+                      :disabled="addingLine"
+                    />
+                  </label>
+                  <label class="block text-xs font-semibold text-gray-600">
+                    Prix unitaire (Ar)
+                    <input
+                      v-model="addPrice"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm bg-white"
+                      :disabled="addingLine"
+                    />
+                  </label>
+                </div>
+                <p class="text-sm text-gray-600">
+                  Total ligne :
+                  <span class="font-bold text-indigo-600">{{ formatPrice(addLinePreview) }} Ar</span>
+                </p>
+
+                <p v-if="addError" class="text-xs text-red-600">{{ addError }}</p>
+
+                <div class="flex justify-end gap-2">
+                  <button type="button" class="rounded-lg bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50" :disabled="addingLine" @click="closeAddPanel">
+                    Annuler
+                  </button>
+                  <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50" :disabled="addingLine">
+                    <i v-if="addingLine" class="ri-loader-4-line animate-spin"></i>
+                    {{ addingLine ? 'Ajout…' : 'Ajouter' }}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
 
           <div
             v-if="canTransferToBoutique && order.cartLines && order.cartLines.length > 0"
@@ -472,7 +661,19 @@
 <script setup>
 import { ref, reactive, watch, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getDetail, saveItem, setOrderAvance, deleteOrder, transferOrderCommandeToBoutique, updateOrderCommandeCartPrice } from '../../services/api';
+import {
+  getDetail,
+  saveItem,
+  setOrderAvance,
+  deleteOrder,
+  transferOrderCommandeToBoutique,
+  updateOrderCommandeCartPrice,
+  updateOrderCommandeCartQuantity,
+  deleteOrderCommandeCartLine,
+  addOrderCommandeCartLine,
+  getLists,
+} from '../../services/api';
+import { parseProductAttributes } from '../../utils/productAttributes';
 import { proxyImage } from '../../services/image';
 import {
   normalizeOrderRow,
@@ -998,6 +1199,230 @@ function openPriceEditModal(line) {
   const purchase = linePurchasePrice(line);
   purchaseDraft.value = purchase != null ? String(purchase) : '';
   priceError.value = '';
+}
+
+// Suppression / ajout de lignes.
+const deletingLine = ref(null);
+const lineActionError = ref('');
+
+async function removeLine(line) {
+  const cartNid = lineCartNid(line);
+  if (!canEditLinePrice.value || cartNid == null || !order.value || deletingLine.value != null) return;
+  if ((order.value.cartLines || []).length < 2) return;
+  if (!window.confirm(`Supprimer cette ligne ?\n${line.productTitle || line.title || ''}`)) return;
+  deletingLine.value = cartNid;
+  lineActionError.value = '';
+  try {
+    const res = await deleteOrderCommandeCartLine({ order_nid: order.value.nid, cart_nid: cartNid });
+    if (!res?.data?.status) throw new Error(res?.data?.message || 'Échec de la suppression.');
+    await loadOrder();
+  } catch (e) {
+    lineActionError.value = e.response?.data?.message || e.message || 'Erreur réseau.';
+  } finally {
+    deletingLine.value = null;
+  }
+}
+
+const addOpen = ref(false);
+const addQuery = ref('');
+const addResults = ref([]);
+const addSearching = ref(false);
+const addProduct = ref(null);
+const addSelection = reactive({});
+const addQty = ref('1');
+const addPrice = ref('');
+const addingLine = ref(false);
+const addError = ref('');
+let addSearchTimer = null;
+let addSearchId = 0;
+
+const fieldValue = (raw) => (Array.isArray(raw) ? raw[0]?.value ?? raw[0] : raw);
+const productBasePrice = (p) => Number(fieldValue(p?.field_prix_vente) || fieldValue(p?.field_price) || 0) || 0;
+
+const addLinePreview = computed(() => {
+  const q = Number(addQty.value);
+  const u = Number(addPrice.value);
+  return Number.isFinite(q) && Number.isFinite(u) && q > 0 && u >= 0 ? q * u : 0;
+});
+
+function openAddPanel() {
+  addOpen.value = true;
+  addQuery.value = '';
+  addResults.value = [];
+  addProduct.value = null;
+  addError.value = '';
+}
+
+function closeAddPanel() {
+  if (addingLine.value) return;
+  addOpen.value = false;
+  addProduct.value = null;
+  addQuery.value = '';
+  addResults.value = [];
+  addError.value = '';
+}
+
+async function searchAddProducts(term) {
+  const id = ++addSearchId;
+  addSearching.value = true;
+  try {
+    const params = `filters[title][val]=${encodeURIComponent(term)}&filters[title][op]=CONTAINS&offset=10`;
+    const res = await getLists('node', 'product_commande', params);
+    if (id !== addSearchId) return;
+    const raw = res?.data?.rows ?? [];
+    addResults.value = (Array.isArray(raw) ? raw : [])
+      .map((r) => {
+        const img = extractProductImageUrl(r || {});
+        return {
+          nid: Number(r?.nid ?? r?.id),
+          title: String(r?.title ?? ''),
+          price: productBasePrice(r),
+          image: img ? (img.startsWith('data:') ? img : proxyImage(img, { w: 80, h: 80, fit: 'cover' })) : '',
+          attributes: parseProductAttributes(r?.field_attributs).filter((a) => a.name && a.values.length),
+        };
+      })
+      .filter((p) => p.nid > 0);
+  } catch (e) {
+    if (id === addSearchId) addResults.value = [];
+  } finally {
+    if (id === addSearchId) addSearching.value = false;
+  }
+}
+
+function addSelectionPrice() {
+  for (const attr of addProduct.value?.attributes || []) {
+    const val = addSelection[attr.name];
+    const p = val !== undefined ? attr.details?.[val]?.price : undefined;
+    if (p !== undefined && p !== null) return Number(p);
+  }
+  return addProduct.value?.price ?? 0;
+}
+
+function pickAddProduct(p) {
+  addProduct.value = p;
+  Object.keys(addSelection).forEach((k) => delete addSelection[k]);
+  addQty.value = '1';
+  addPrice.value = String(p.price ?? 0);
+  addError.value = '';
+}
+
+function chooseAddAttribute(name, val) {
+  addSelection[name] = val;
+  addPrice.value = String(addSelectionPrice());
+}
+
+async function submitAddLine() {
+  if (!addProduct.value || !order.value || addingLine.value) return;
+  const qty = Number(String(addQty.value).trim());
+  if (!Number.isInteger(qty) || qty < 1) {
+    addError.value = 'La quantité doit être un nombre entier ≥ 1.';
+    return;
+  }
+  const price = Number(String(addPrice.value).trim().replace(/\s/g, '').replace(',', '.'));
+  if (!Number.isFinite(price) || price < 0) {
+    addError.value = 'Le prix unitaire doit être un nombre positif ou nul.';
+    return;
+  }
+  const missing = addProduct.value.attributes.filter((a) => !addSelection[a.name]).map((a) => a.name);
+  if (missing.length) {
+    addError.value = `Choisir ${missing.join(', ')}.`;
+    return;
+  }
+  addingLine.value = true;
+  addError.value = '';
+  try {
+    const res = await addOrderCommandeCartLine({
+      order_nid: order.value.nid,
+      product_nid: addProduct.value.nid,
+      quantite: qty,
+      prix_unitaire: price,
+      attributes: { ...addSelection },
+    });
+    if (!res?.data?.status) throw new Error(res?.data?.message || 'Échec de l’ajout.');
+    addingLine.value = false;
+    closeAddPanel();
+    await loadOrder();
+  } catch (e) {
+    addError.value = e.response?.data?.message || e.message || 'Erreur réseau.';
+  } finally {
+    addingLine.value = false;
+  }
+}
+
+watch(addQuery, (q) => {
+  if (addSearchTimer) clearTimeout(addSearchTimer);
+  const term = q.trim();
+  if (term.length < 2) {
+    addSearchId++;
+    addResults.value = [];
+    addSearching.value = false;
+    return;
+  }
+  addSearchTimer = setTimeout(() => searchAddProducts(term), 300);
+});
+
+// Édition de la quantité d'une ligne (inline).
+const qtyEditCart = ref(null);
+const qtyDraft = ref('');
+const savingQty = ref(false);
+const qtyError = ref('');
+const qtyErrorCart = ref(null);
+
+function startQtyEdit(line) {
+  const cartNid = lineCartNid(line);
+  if (!canEditLinePrice.value || cartNid == null || savingQty.value) return;
+  qtyEditCart.value = cartNid;
+  qtyDraft.value = String(Number(line.qty) || 1);
+  qtyError.value = '';
+  qtyErrorCart.value = null;
+}
+
+function cancelQtyEdit() {
+  if (savingQty.value) return;
+  qtyEditCart.value = null;
+  qtyDraft.value = '';
+}
+
+async function saveLineQty(line) {
+  const cartNid = lineCartNid(line);
+  if (!canEditLinePrice.value || cartNid == null || !order.value || savingQty.value) return;
+  const qty = Number(String(qtyDraft.value).trim());
+  qtyErrorCart.value = cartNid;
+  if (!Number.isInteger(qty) || qty < 1) {
+    qtyError.value = 'La quantité doit être un nombre entier ≥ 1.';
+    return;
+  }
+  if (qty === Number(line.qty)) {
+    qtyEditCart.value = null;
+    qtyError.value = '';
+    return;
+  }
+  savingQty.value = true;
+  qtyError.value = '';
+  try {
+    const res = await updateOrderCommandeCartQuantity({
+      order_nid: order.value.nid,
+      cart_nid: cartNid,
+      quantite: qty,
+    });
+    const data = res?.data;
+    if (!data?.status) throw new Error(data?.message || 'Échec de la mise à jour de la quantité.');
+    line.qty = Number(data.quantite ?? qty);
+    if (data.prix_unitaire != null) line.unitPrice = Number(data.prix_unitaire);
+    if (data.field_total != null) line.lineTotal = Number(data.field_total);
+    if (data.title) line.title = data.title;
+    if (data.order_total != null) order.value.total = Number(data.order_total);
+    // La quantité transférable par défaut suit la nouvelle quantité.
+    if (transferQuantities[cartNid] != null) {
+      transferQuantities[cartNid] = Math.min(Number(transferQuantities[cartNid]) || 1, line.qty);
+    }
+    qtyEditCart.value = null;
+    qtyDraft.value = '';
+  } catch (e) {
+    qtyError.value = e.response?.data?.message || e.message || 'Erreur réseau.';
+  } finally {
+    savingQty.value = false;
+  }
 }
 
 function closePriceEditModal() {
