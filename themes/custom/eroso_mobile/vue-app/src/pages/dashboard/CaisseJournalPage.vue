@@ -111,8 +111,8 @@
             <p class="text-[11px] font-bold text-green-700 uppercase">Total encaissé</p>
             <p class="text-xl font-black text-green-800">{{ formatPrice(totalMontant) }} Ar</p>
             <p v-if="byStatus" class="text-[11px] text-gray-600 mt-1">
-              Reçu {{ formatPrice(byStatus.payement_recue) }} · En confirmation {{ formatPrice(byStatus.en_confirmation) }}
-              <template v-if="byStatus.cancel"> · Annulé {{ formatPrice(byStatus.cancel) }}</template>
+              Reçue {{ formatPrice(byStatus.payement_recue) }} · En cours {{ formatPrice(byStatus.en_confirmation) }}
+              <template v-if="byStatus.cancel"> · Annulée {{ formatPrice(byStatus.cancel) }}</template>
             </p>
           </div>
           <div class="flex-1 rounded-xl bg-gray-50 p-3">
@@ -147,23 +147,30 @@
               </template>
             </p>
             <p v-if="row.note" class="text-xs text-gray-600 mt-1">{{ row.note }}</p>
-            <div v-if="hasStatus && statusRow === row.nid" class="mt-2 flex flex-wrap gap-1.5">
+            <div v-if="hasStatus" class="mt-2 flex flex-wrap items-center gap-1.5">
               <template v-if="confirmCancel === row.nid">
                 <span class="text-xs text-red-700">Retirer {{ formatPrice(row.montant) }} Ar de l'avance de la commande ?</span>
                 <button type="button" class="px-2 py-1 rounded-lg text-xs font-bold bg-red-600 text-white disabled:opacity-50" :disabled="statusSaving" @click="changeStatus(row, 'cancel')">Oui, annuler</button>
                 <button type="button" class="px-2 py-1 rounded-lg text-xs bg-gray-100" @click="confirmCancel = null">Non</button>
               </template>
               <template v-else>
-                <button
-                  v-for="(s, key) in CAISSE_STATUS"
-                  v-show="key !== row.status"
-                  :key="key"
-                  type="button"
-                  :class="['px-2 py-1 rounded-lg text-xs font-semibold disabled:opacity-50', s.cls]"
-                  :disabled="statusSaving"
-                  @click="key === 'cancel' ? (confirmCancel = row.nid) : changeStatus(row, key)"
-                >{{ s.label }}</button>
-                <button type="button" class="px-2 py-1 rounded-lg text-xs text-gray-500" @click="statusRow = null">Fermer</button>
+                <div class="inline-flex rounded-lg bg-gray-100 p-0.5" role="group" aria-label="Statut">
+                  <button
+                    v-for="(s, key) in CAISSE_STATUS"
+                    :key="key"
+                    type="button"
+                    :class="[
+                      'px-2.5 py-1 rounded-md text-xs font-semibold disabled:opacity-50',
+                      (row.status || 'en_confirmation') === key ? s.on : 'text-gray-600 hover:bg-white',
+                    ]"
+                    :aria-pressed="(row.status || 'en_confirmation') === key"
+                    :disabled="statusSaving || (row.status || 'en_confirmation') === key"
+                    @click="key === 'cancel' ? (confirmCancel = row.nid) : changeStatus(row, key)"
+                  >
+                    <i v-if="statusSaving && savingRow === row.nid && pendingStatus === key" class="ri-loader-4-line animate-spin"></i>
+                    {{ s.label }}
+                  </button>
+                </div>
               </template>
             </div>
             <p v-if="statusMsg.nid === row.nid" :class="['text-xs mt-1', statusMsg.ok ? 'text-green-700' : 'text-red-600']">{{ statusMsg.text }}</p>
@@ -174,7 +181,6 @@
             </p>
             <p class="text-[11px] text-gray-500">Avance totale : {{ formatPrice(row.avance_total) }} Ar</p>
             <div class="flex flex-col items-end gap-0.5 mt-1">
-              <button v-if="hasStatus" type="button" class="text-[11px] text-indigo-600 font-semibold" @click="openStatus(row)">Changer statut</button>
               <button v-if="row.order && row.status !== 'cancel'" type="button" class="text-[11px] text-blue-600 font-semibold" @click="pickOrder(row.order)">Modifier</button>
             </div>
           </div>
@@ -216,14 +222,15 @@ const byStatus = ref(null);
 const hasStatus = ref(false);
 
 const CAISSE_STATUS = {
-  en_confirmation: { label: 'En confirmation', cls: 'bg-amber-100 text-amber-800' },
-  payement_recue: { label: 'Paiement reçu', cls: 'bg-green-100 text-green-700' },
-  cancel: { label: 'Annulé', cls: 'bg-red-100 text-red-700' },
+  en_confirmation: { label: 'En cours', cls: 'bg-amber-100 text-amber-800', on: 'bg-amber-500 text-white' },
+  payement_recue: { label: 'Reçue', cls: 'bg-green-100 text-green-700', on: 'bg-green-600 text-white' },
+  cancel: { label: 'Annulée', cls: 'bg-red-100 text-red-700', on: 'bg-red-600 text-white' },
 };
 const statusOf = (row) => CAISSE_STATUS[row.status] || CAISSE_STATUS.en_confirmation;
-const statusRow = ref(null);
 const confirmCancel = ref(null);
 const statusSaving = ref(false);
+const savingRow = ref(null);
+const pendingStatus = ref('');
 const statusMsg = ref({ nid: null, ok: true, text: '' });
 
 const form = ref({ space: 'commande', nid: '', mode: 'ajouter', amount: '', note: '' });
@@ -326,18 +333,13 @@ function pickOrder(o) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function openStatus(row) {
-  statusRow.value = statusRow.value === row.nid ? null : row.nid;
-  confirmCancel.value = null;
-  statusMsg.value = { nid: null, ok: true, text: '' };
-}
-
 async function changeStatus(row, status) {
   if (statusSaving.value) return;
   statusSaving.value = true;
+  savingRow.value = row.nid;
+  pendingStatus.value = status;
   try {
     const { data } = await setCaisseStatus(row.nid, status);
-    statusRow.value = null;
     confirmCancel.value = null;
     if (order.value && data.order && order.value.nid === data.order.nid) order.value = data.order;
     await loadEntries();
@@ -346,6 +348,8 @@ async function changeStatus(row, status) {
     statusMsg.value = { nid: row.nid, ok: false, text: getApiErrorMessage(e, 'Échec du changement de statut.') };
   } finally {
     statusSaving.value = false;
+    savingRow.value = null;
+    pendingStatus.value = '';
   }
 }
 

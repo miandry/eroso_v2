@@ -600,6 +600,329 @@ class OrderCommandeApiController extends ControllerBase {
   }
 
   /**
+   * Supprime une ligne cart_commande d'une commande (admin / content_editor).
+   *
+   * POST JSON: order_nid, cart_nid, token?
+   */
+  public function deleteCartLine(Request $request) {
+    $ctx = $this->loadEditableOrderCommande($request, ['order_nid', 'cart_nid'], 'supprimer un article');
+    if ($ctx instanceof JsonResponse) {
+      return $ctx;
+    }
+    [$order, $user, $body] = $ctx;
+
+    $cart_nid = (int) $body['cart_nid'];
+    $cart = Node::load($cart_nid);
+    if (!$cart || $cart->bundle() !== 'cart_commande') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Ligne panier introuvable'], 404);
+    }
+    $cart_ids = $this->orderCartIds($order);
+    if (!in_array($cart_nid, $cart_ids, TRUE)) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Cette ligne n’appartient pas à la commande spécifiée.',
+      ], 422);
+    }
+    if (count($cart_ids) < 2) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Impossible de supprimer le dernier article. Utilisez « Supprimer la commande » si besoin.',
+      ], 422);
+    }
+
+    $line_total = $cart->hasField('field_total') ? (float) ($cart->get('field_total')->value ?? 0) : 0.0;
+    $current_total = $order->hasField('field_total') ? (float) ($order->get('field_total')->value ?? 0) : 0.0;
+    if ($refusal = $this->refuseBelowAvance($order, $current_total - $line_total)) {
+      return $refusal;
+    }
+
+    try {
+      $label = (string) $cart->getTitle();
+      $remaining = array_values(array_filter($cart_ids, static fn ($id) => $id !== $cart_nid));
+      $order->set('field_carts', $remaining);
+      $this->recomputeOrderCommandeTotal($order);
+      $order_total = $order->hasField('field_total') ? (float) ($order->get('field_total')->value ?? 0) : 0.0;
+      $this->saveNodeRevision(
+        $order,
+        'API order_commande : suppression ligne #' . $cart_nid . ' « ' . $label . ' » → total ' . $order_total . ' Ar',
+        (int) $user->id(),
+      );
+      $cart->delete();
+    }
+    catch (\Exception $e) {
+      \Drupal::logger('mz_eroso_v2')->error('Delete order_commande cart line: @msg', ['@msg' => $e->getMessage()]);
+      return new JsonResponse(['status' => FALSE, 'message' => 'Erreur serveur: ' . $e->getMessage()], 500);
+    }
+
+    return new JsonResponse([
+      'status' => TRUE,
+      'message' => 'Article supprimé.',
+      'order_nid' => (int) $order->id(),
+      'cart_nid' => $cart_nid,
+      'order_total' => $order_total,
+    ]);
+  }
+
+  /**
+   * Ajoute une ligne cart_commande à une commande (admin / content_editor).
+   *
+   * POST JSON: order_nid, product_nid, quantite (entier ≥ 1),
+   *   prix_unitaire? (défaut : prix de la valeur d'attribut, sinon field_prix_vente),
+   *   attributes? ({nom: valeur}), token?
+   */
+  public function addCartLine(Request $request) {
+    $ctx = $this->loadEditableOrderCommande($request, ['order_nid', 'product_nid'], 'ajouter un article');
+    if ($ctx instanceof JsonResponse) {
+      return $ctx;
+    }
+    [$order, $user, $body] = $ctx;
+
+    $raw_qty = $body['quantite'] ?? 1;
+    if (!is_numeric($raw_qty) || (float) $raw_qty != (int) $raw_qty || (int) $raw_qty < 1) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'La quantité doit être un nombre entier supérieur ou égal à 1.',
+      ], 422);
+    }
+    $quantity = (int) $raw_qty;
+
+    $product = Node::load((int) $body['product_nid']);
+    if (!$product || $product->bundle() !== 'product_commande') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Produit sur commande introuvable'], 404);
+    }
+
+    $selection = $this->normalizeAttributeSelection($body['attributes'] ?? [], $product);
+    $missing = $this->missingAttributeNames($product, $selection);
+    if ($missing) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Choisir ' . implode(', ', $missing) . ' pour ' . $product->getTitle(),
+      ], 422);
+    }
+
+    if (isset($body['prix_unitaire']) && $body['prix_unitaire'] !== '' && $body['prix_unitaire'] !== NULL) {
+      if (!is_numeric($body['prix_unitaire']) || (float) $body['prix_unitaire'] < 0) {
+        return new JsonResponse([
+          'status' => FALSE,
+          'message' => 'Le prix unitaire doit être positif ou nul.',
+        ], 422);
+      }
+      $prix_unitaire = (float) $body['prix_unitaire'];
+    }
+    else {
+      $prix_unitaire = $this->priceForSelection($product, $selection);
+    }
+    $line_total = $prix_unitaire * $quantity;
+
+    try {
+      $selection_label = $selection ? ' (' . implode(', ', array_values($selection)) . ')' : '';
+      $cart = Node::create([
+        'type' => 'cart_commande',
+        'title' => mb_substr($product->getTitle() . $selection_label . ' x' . $quantity, 0, 255),
+        'uid' => $user->id(),
+      ]);
+      if ($selection && $cart->hasField('field_attributs')) {
+        $cart->set('field_attributs', json_encode($selection, JSON_UNESCAPED_UNICODE));
+      }
+      if ($cart->hasField('field_product_id')) {
+        $cart->set('field_product_id', $product->id());
+      }
+      if ($cart->hasField('field_quantite')) {
+        $cart->set('field_quantite', $quantity);
+      }
+      if ($cart->hasField('field_prix_unitaire')) {
+        $cart->set('field_prix_unitaire', $prix_unitaire);
+      }
+      if ($cart->hasField('field_price')) {
+        $cart->set('field_price', $prix_unitaire);
+      }
+      if ($cart->hasField('field_total')) {
+        $cart->set('field_total', $line_total);
+      }
+      if ($cart->hasField('field_status_cart_commande')) {
+        $cart->set('field_status_cart_commande', 'process');
+      }
+      $this->saveNodeRevision(
+        $cart,
+        'API order_commande : ajout ligne « ' . $product->getTitle() . ' » (qté ' . $quantity . ') à la commande #' . $order->id(),
+        (int) $user->id(),
+      );
+
+      $cart_ids = $this->orderCartIds($order);
+      $cart_ids[] = (int) $cart->id();
+      $order->set('field_carts', $cart_ids);
+      $this->recomputeOrderCommandeTotal($order);
+      $order_total = $order->hasField('field_total') ? (float) ($order->get('field_total')->value ?? 0) : $line_total;
+      $this->saveNodeRevision(
+        $order,
+        'API order_commande : ajout ligne #' . $cart->id() . ' « ' . $cart->getTitle() . ' » → total ' . $order_total . ' Ar',
+        (int) $user->id(),
+      );
+    }
+    catch (\Exception $e) {
+      \Drupal::logger('mz_eroso_v2')->error('Add order_commande cart line: @msg', ['@msg' => $e->getMessage()]);
+      return new JsonResponse(['status' => FALSE, 'message' => 'Erreur serveur: ' . $e->getMessage()], 500);
+    }
+
+    return new JsonResponse([
+      'status' => TRUE,
+      'message' => 'Article ajouté.',
+      'order_nid' => (int) $order->id(),
+      'cart_nid' => (int) $cart->id(),
+      'quantite' => $quantity,
+      'prix_unitaire' => $prix_unitaire,
+      'field_total' => $line_total,
+      'order_total' => $order_total,
+    ]);
+  }
+
+  /**
+   * Contrôles communs (POST, champs requis, auth, rôle, commande non annulée).
+   *
+   * @return array|\Symfony\Component\HttpFoundation\JsonResponse
+   *   [order, user, body] ou la réponse d'erreur.
+   */
+  private function loadEditableOrderCommande(Request $request, array $required, string $action) {
+    if ($request->getMethod() !== 'POST') {
+      return new JsonResponse(['status' => FALSE, 'message' => 'POST required'], 405);
+    }
+    $body = json_decode($request->getContent(), TRUE);
+    foreach ($required as $key) {
+      if (!is_array($body) || empty($body[$key])) {
+        return new JsonResponse([
+          'status' => FALSE,
+          'message' => implode(', ', $required) . ' sont requis',
+        ], 400);
+      }
+    }
+    $user = $this->authenticateTransferRequest($request, $body);
+    if (!$user) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Non autorisé'], 401);
+    }
+    $roles = $user->getRoles();
+    if (!in_array('administrator', $roles, TRUE) && !in_array('content_editor', $roles, TRUE)) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Accès non autorisé pour ' . $action . '.',
+      ], 403);
+    }
+    $order = Node::load((int) $body['order_nid']);
+    if (!$order || $order->bundle() !== 'order_commande' || !$order->hasField('field_carts')) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Commande introuvable'], 404);
+    }
+    $status = $order->hasField('field_status_commande')
+      ? (string) ($order->get('field_status_commande')->value ?? '')
+      : '';
+    if ($status === 'annuler') {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => 'Commande annulée : édition impossible.',
+      ], 422);
+    }
+    return [$order, $user, $body];
+  }
+
+  /**
+   * Ids des lignes (field_carts) d'une commande.
+   */
+  private function orderCartIds(Node $order): array {
+    $ids = [];
+    foreach ($order->get('field_carts') as $ref) {
+      $target = (int) ($ref->target_id ?? 0);
+      if ($target > 0) {
+        $ids[] = $target;
+      }
+    }
+    return $ids;
+  }
+
+  /**
+   * Réponse 422 si le total passe sous l'avance déjà versée, sinon NULL.
+   */
+  private function refuseBelowAvance(Node $order, float $new_total): ?JsonResponse {
+    $avance = $order->hasField('field_avance') ? (float) ($order->get('field_avance')->value ?? 0) : 0.0;
+    if ($avance > 0 && $new_total < $avance - 0.01) {
+      return new JsonResponse([
+        'status' => FALSE,
+        'message' => sprintf(
+          'Impossible : le nouveau total (%s Ar) serait inférieur à l’avance déjà versée (%s Ar). Modifiez d’abord l’avance.',
+          number_format($new_total, 0, ',', ' '),
+          number_format($avance, 0, ',', ' ')
+        ),
+      ], 422);
+    }
+    return NULL;
+  }
+
+  /**
+   * Attributs du produit (field_attributs JSON) : [{name, values, details}].
+   */
+  private function getProductAttributes(Node $product): array {
+    if (!$product->hasField('field_attributs') || $product->get('field_attributs')->isEmpty()) {
+      return [];
+    }
+    $data = json_decode((string) $product->get('field_attributs')->value, TRUE);
+    return is_array($data) ? array_values(array_filter($data, 'is_array')) : [];
+  }
+
+  /**
+   * Garde seulement les paires nom => valeur existant sur le produit
+   * (même logique que OrderLocalController::normalizeAttributeSelection).
+   */
+  private function normalizeAttributeSelection($raw, Node $product): array {
+    if (!is_array($raw) || !$raw) {
+      return [];
+    }
+    $out = [];
+    foreach ($this->getProductAttributes($product) as $attr) {
+      $name = trim((string) ($attr['name'] ?? ''));
+      if ($name === '' || !isset($raw[$name])) {
+        continue;
+      }
+      $wanted = trim((string) $raw[$name]);
+      foreach ((array) ($attr['values'] ?? []) as $value) {
+        if ((string) $value === $wanted) {
+          $out[$name] = $wanted;
+          break;
+        }
+      }
+    }
+    return $out;
+  }
+
+  /**
+   * Noms d'attributs (avec valeurs) non choisis.
+   */
+  private function missingAttributeNames(Node $product, array $selection): array {
+    $missing = [];
+    foreach ($this->getProductAttributes($product) as $attr) {
+      $name = trim((string) ($attr['name'] ?? ''));
+      if ($name !== '' && !empty($attr['values']) && !isset($selection[$name])) {
+        $missing[] = $name;
+      }
+    }
+    return $missing;
+  }
+
+  /**
+   * Prix : 1er prix propre à une valeur choisie, sinon field_prix_vente / field_price.
+   */
+  private function priceForSelection(Node $product, array $selection): float {
+    foreach ($this->getProductAttributes($product) as $attr) {
+      $name = trim((string) ($attr['name'] ?? ''));
+      if (isset($selection[$name]) && isset($attr['details'][$selection[$name]]['price']) && is_numeric($attr['details'][$selection[$name]]['price'])) {
+        return (float) $attr['details'][$selection[$name]]['price'];
+      }
+    }
+    foreach (['field_prix_vente', 'field_price'] as $field) {
+      if ($product->hasField($field) && !$product->get($field)->isEmpty()) {
+        return (float) $product->get($field)->value;
+      }
+    }
+    return 0.0;
+  }
+
+  /**
    * Transfère des lignes cart_commande vers le catalogue product (+ stock in).
    *
    * POST JSON:

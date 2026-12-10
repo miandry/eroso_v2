@@ -988,8 +988,8 @@ function mz_eroso_v2_update_10025() {
 }
 
 /**
- * Caisse : champ statut (en confirmation / paiement reçu / annulé).
- * Les lignes existantes passent en « en_confirmation ».
+ * Caisse : champ statut (en cours / reçue / annulée).
+ * Les lignes existantes passent en « en_confirmation » (En cours).
  */
 function mz_eroso_v2_update_10026() {
   if (!\Drupal::entityTypeManager()->getStorage('node_type')->load('caisse')) {
@@ -1004,9 +1004,9 @@ function mz_eroso_v2_update_10026() {
       'type' => 'list_string',
       'settings' => [
         'allowed_values' => [
-          'en_confirmation' => 'En confirmation',
-          'payement_recue' => 'Paiement reçu',
-          'cancel' => 'Annulé',
+          'en_confirmation' => 'En cours',
+          'payement_recue' => 'Reçue',
+          'cancel' => 'Annulée',
         ],
       ],
       'cardinality' => 1,
@@ -1047,5 +1047,5 @@ function mz_eroso_v2_update_10026() {
   }
 
   drupal_flush_all_caches();
-  return t('Caisse statut : champ @c, @n ligne(s) mises en confirmation.', ['@c' => $created ? 'créé' : 'déjà présent', '@n' => $n]);
+  return t('Caisse statut : champ @c, @n ligne(s) mises « En cours ».', ['@c' => $created ? 'créé' : 'déjà présent', '@n' => $n]);
 }

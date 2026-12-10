@@ -39,6 +39,43 @@
             <span :class="['shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold', statusClass]">{{ statusText }}</span>
           </div>
           <p class="text-2xl font-black text-amber-700 mt-2">{{ formatPrice(order.total) }} Ar</p>
+          <div class="mt-1 text-xs space-y-0.5">
+            <template v-if="!editingAvance">
+              <p v-if="order.avance > 0" class="text-green-700 font-semibold">Avance : {{ formatPrice(order.avance) }} Ar</p>
+              <p v-if="order.avance > 0" class="text-orange-600 font-bold">
+                Reste : {{ formatPrice(Math.max(0, Number(order.total || 0) - order.avance)) }} Ar
+              </p>
+              <button
+                v-if="canEditAvance"
+                type="button"
+                class="text-indigo-600 font-semibold hover:text-indigo-800"
+                @click="startEditAvance"
+              >
+                {{ order.avance > 0 ? "Modifier l'avance" : 'Ajouter une avance' }}
+              </button>
+            </template>
+            <div v-else class="flex flex-col items-start gap-1">
+              <input
+                v-model.number="avanceDraft"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+                class="w-36 px-2 py-1 border border-gray-200 rounded-lg text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                placeholder="Avance (Ar)"
+                :disabled="savingAvance"
+                @keyup.enter="saveAvance"
+              />
+              <div class="flex gap-1">
+                <button type="button" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white disabled:opacity-50" :disabled="savingAvance" @click="saveAvance">
+                  <i v-if="savingAvance" class="ri-loader-4-line animate-spin"></i>
+                  OK
+                </button>
+                <button type="button" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-gray-100 text-gray-800" :disabled="savingAvance" @click="editingAvance = false">Annuler</button>
+              </div>
+              <p v-if="avanceEditError" class="text-red-600">{{ avanceEditError }}</p>
+            </div>
+          </div>
           <dl class="mt-3 space-y-2 text-sm">
             <div class="flex gap-2">
               <dt class="w-20 shrink-0 text-gray-400">Date</dt>
@@ -146,7 +183,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getDetail, saveItem, updateOrderLocalStatus, cancelOrderLocal } from '../../services/api';
+import { getDetail, saveItem, updateOrderLocalStatus, cancelOrderLocal, setOrderAvance } from '../../services/api';
 import { proxyImage } from '../../services/image';
 import {
   normalizeOrderRow,
@@ -235,6 +272,61 @@ const isAdmin = (() => {
     return false;
   }
 })();
+
+// Avance (field_avance) : même affichage / édition que la page détail sur commande.
+const editingAvance = ref(false);
+const avanceDraft = ref('');
+const savingAvance = ref(false);
+const avanceEditError = ref('');
+const canEditAvance = computed(() => canEditNotes && !!order.value && order.value.status !== 'annuler');
+
+function readAvance(raw) {
+  let v = raw?.field_avance;
+  if (Array.isArray(v)) v = v[0]?.value ?? v[0];
+  else if (v && typeof v === 'object') v = v.value;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function startEditAvance() {
+  avanceDraft.value = order.value?.avance > 0 ? order.value.avance : '';
+  avanceEditError.value = '';
+  editingAvance.value = true;
+}
+
+async function saveAvance() {
+  if (!order.value || savingAvance.value) return;
+  const n = avanceDraft.value === '' || avanceDraft.value === null ? 0 : Number(avanceDraft.value);
+  if (!Number.isFinite(n) || n < 0) {
+    avanceEditError.value = 'Montant invalide.';
+    return;
+  }
+  if (n > Number(order.value.total || 0)) {
+    avanceEditError.value = "L'avance dépasse le total.";
+    return;
+  }
+  savingAvance.value = true;
+  avanceEditError.value = '';
+  try {
+    // Passe par la caisse : chaque changement crée une ligne « caisse ».
+    const res = await setOrderAvance({ space: isCommande.value ? 'commande' : 'boutique', nid: Number(nid.value), avance: n });
+    if (res.data?.status === true) {
+      const st = res.data.order?.status;
+      order.value = {
+        ...order.value,
+        avance: n,
+        status: st ? (isCommande.value ? st : getOrderLocalStatus(st)) : order.value.status,
+      };
+      editingAvance.value = false;
+    } else {
+      avanceEditError.value = res.data?.message || "Échec de l'enregistrement.";
+    }
+  } catch (e) {
+    avanceEditError.value = e?.response?.data?.message || "Échec de l'enregistrement.";
+  } finally {
+    savingAvance.value = false;
+  }
+}
 
 const statusText = computed(() =>
   isCommande.value ? commandeStatusLabel(order.value?.status) : getOrderLocalStatusLabel(order.value?.status),
@@ -337,6 +429,7 @@ async function load() {
         date: formatOrderCommandeDate(o.created),
         who,
         notes: o.infoPreview,
+        avance: readAvance(raw),
       };
     } else {
       order.value = {
@@ -346,6 +439,7 @@ async function load() {
         date: formatOrderLocalDate(raw.field_date || raw.created),
         who: raw.uid?.name || '',
         notes: rawOrderNotes(raw),
+        avance: readAvance(raw),
       };
     }
     const carts = getOrderCarts(raw).length ? getOrderCarts(raw) : (Array.isArray(raw.field_carts) ? raw.field_carts : []);
@@ -404,6 +498,7 @@ function formatPrice(value) {
 
 watch(() => route.fullPath, () => {
   editingNotes.value = false;
+  editingAvance.value = false;
   if (route.params.nid) load();
 });
 onMounted(load);

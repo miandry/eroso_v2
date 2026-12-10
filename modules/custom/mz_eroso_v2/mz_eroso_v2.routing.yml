@@ -109,6 +109,22 @@ mz_eroso_v2.order_commande.update_cart_quantity:
     _access: 'TRUE'
   methods: [POST]
 
+mz_eroso_v2.order_commande.delete_cart_line:
+  path: '/api/v2/order-commande/delete-cart-line'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\OrderCommandeApiController::deleteCartLine'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
+mz_eroso_v2.order_commande.add_cart_line:
+  path: '/api/v2/order-commande/add-cart-line'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\OrderCommandeApiController::addCartLine'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
 mz_eroso_v2.order_commande.transfer_to_boutique:
   path: '/api/v2/order-commande/transfer-to-boutique'
   defaults:

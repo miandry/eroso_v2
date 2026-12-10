@@ -77,10 +77,27 @@
           <option v-for="(label, value) in statusOptions" :key="value" :value="value">{{ label }}</option>
           <option value="sans_statut">Sans statut</option>
         </select>
-        <label v-if="dispatchableRows.length" class="ml-auto flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
-          <input type="checkbox" class="w-4 h-4 accent-sky-600" :checked="allVisibleSelected" @change="toggleAllVisible" />
-          Tout sélectionner
-        </label>
+        <div class="ml-auto flex items-center gap-3">
+          <button
+            v-if="selectedCount"
+            type="button"
+            :class="[
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border transition-colors',
+              showSelectedOnly
+                ? 'bg-sky-600 border-sky-600 text-white hover:bg-sky-700'
+                : 'bg-white border-sky-300 text-sky-700 hover:bg-sky-50',
+            ]"
+            :aria-pressed="showSelectedOnly"
+            @click="showSelectedOnly = !showSelectedOnly"
+          >
+            <i :class="showSelectedOnly ? 'ri-list-check' : 'ri-checkbox-multiple-line'"></i>
+            {{ showSelectedOnly ? 'Retour à la liste' : `Afficher la sélection (${selectedCount})` }}
+          </button>
+          <label v-if="selectableRows.length" class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+            <input type="checkbox" class="w-4 h-4 accent-sky-600" :checked="allVisibleSelected" @change="toggleAllVisible" />
+            Tout sélectionner
+          </label>
+        </div>
       </div>
 
       <div v-if="notice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-sm mb-3 flex items-start gap-2">
@@ -96,19 +113,25 @@
           <i class="ri-loader-4-line animate-spin text-3xl"></i>
         </div>
 
-        <p v-else-if="!rows.length && !error" class="py-12 text-center text-sm text-gray-400">Aucune commande.</p>
+        <div v-if="showSelectedOnly" class="bg-sky-50 border border-sky-200 text-sky-800 rounded-xl px-3 py-2 text-sm flex items-center gap-2">
+          <i class="ri-filter-3-line"></i>
+          <span class="flex-1">Affichage des {{ selectedCount }} commande(s) sélectionnée(s)</span>
+          <button type="button" class="text-xs font-semibold hover:underline" @click="showSelectedOnly = false">Retour à la liste</button>
+        </div>
+
+        <p v-else-if="!rows.length && !error && !loading" class="py-12 text-center text-sm text-gray-400">Aucune commande.</p>
 
         <article
-          v-for="row in rows"
+          v-for="row in displayedRows"
           :key="keyOf(row)"
           :class="[
             'bg-white border rounded-2xl shadow-sm p-4 flex gap-3',
-            canDispatch(row) && 'cursor-pointer',
+            isSelectable(row) && 'cursor-pointer',
             isSelected(row) ? 'border-sky-400 ring-2 ring-sky-100' : 'border-gray-100 hover:border-sky-200',
           ]"
           @click="toggleRow(row)"
         >
-          <label v-if="canDispatch(row)" class="pt-0.5 -m-2 p-2 shrink-0 cursor-pointer" @click.stop>
+          <label v-if="isSelectable(row)" class="pt-0.5 -m-2 p-2 shrink-0 cursor-pointer" @click.stop>
             <input type="checkbox" class="w-5 h-5 accent-sky-600" :checked="isSelected(row)" @change="toggleRow(row)" />
           </label>
           <div class="min-w-0 flex-1">
@@ -160,7 +183,7 @@
           </div>
         </article>
 
-        <div v-if="hasMore && !loading" class="text-center">
+        <div v-if="hasMore && !loading && !showSelectedOnly" class="text-center">
           <button
             type="button"
             class="px-4 py-2 rounded-lg text-sm font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50"
@@ -253,7 +276,9 @@
         <button
           v-if="canEdit"
           type="button"
-          class="px-4 py-2 rounded-lg bg-sky-500 text-white text-sm font-bold hover:bg-sky-400 text-left leading-tight"
+          class="px-4 py-2 rounded-lg bg-sky-500 text-white text-sm font-bold hover:bg-sky-400 text-left leading-tight disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-sky-500"
+          :disabled="!dispatchItems.length"
+          :title="dispatchItems.length ? '' : 'Aucune commande « à envoyer » dans la sélection'"
           @click="openForm"
         >
           Envoyer au livreur
@@ -268,7 +293,7 @@
     <div v-if="formOpen" class="fixed inset-0 z-[60] bg-black/40 flex items-end sm:items-center justify-center" @click.self="closeForm">
       <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between px-5 pt-4 pb-2">
-          <h2 class="text-base font-bold text-gray-900">Livraison de {{ selectedCount }} commande(s)</h2>
+          <h2 class="text-base font-bold text-gray-900">Livraison de {{ dispatchItems.length }} commande(s)</h2>
           <button type="button" class="p-1 text-gray-400 hover:text-gray-600" :disabled="saving" @click="closeForm">
             <i class="ri-close-line text-xl"></i>
           </button>
@@ -276,11 +301,31 @@
         <div class="mx-5 mb-2 rounded-xl bg-sky-50 border border-sky-100 px-4 py-3">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-sky-800 uppercase tracking-wide">Montant total</span>
-            <span class="text-xl font-black text-sky-700">{{ formatPrice(selectedTotal) }} Ar</span>
+            <span class="text-xl font-black text-sky-700">{{ formatPrice(dispatchTotal) }} Ar</span>
           </div>
           <p class="text-xs text-gray-500 mt-1">
             Les commandes « à envoyer » passeront en <b>Envoi livreur</b> (boutique) / <b>En livraison</b> (sur commande).
           </p>
+        </div>
+        <div v-if="movedItems.length" class="mx-5 mb-2 rounded-xl bg-orange-50 border border-orange-200 px-4 py-3 text-xs text-orange-800">
+          <p class="font-semibold">
+            {{ movedItems.length }} commande(s) déjà chez un livreur : elles seront retirées de leur livraison actuelle et confiées à ce livreur.
+          </p>
+          <ul class="mt-1 space-y-0.5">
+            <li v-for="r in movedItems.slice(0, 8)" :key="keyOf(r)">
+              #{{ r.nid }} · {{ statusLabel(r) }} · {{ r.livraison?.livreur_nom || 'livreur' }}
+            </li>
+            <li v-if="movedItems.length > 8">… et {{ movedItems.length - 8 }} autre(s)</li>
+          </ul>
+        </div>
+        <div v-if="keptStatusItems.length" class="mx-5 mb-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-800">
+          <p class="font-semibold">
+            {{ keptStatusItems.length }} commande(s) ne sont pas « à envoyer » : elles seront ajoutées à la livraison sans changer de statut.
+          </p>
+          <ul class="mt-1 space-y-0.5">
+            <li v-for="r in keptStatusItems.slice(0, 8)" :key="keyOf(r)">#{{ r.nid }} · {{ statusLabel(r) }}</li>
+            <li v-if="keptStatusItems.length > 8">… et {{ keptStatusItems.length - 8 }} autre(s)</li>
+          </ul>
         </div>
 
         <div class="px-5 py-4 space-y-4">
@@ -445,8 +490,26 @@ const selectedItems = computed(() => [...selected.value.values()]);
 const selectedBoutique = computed(() => selectedItems.value.filter((r) => r.space === 'boutique'));
 const selectedCommande = computed(() => selectedItems.value.filter((r) => r.space === 'commande'));
 const selectedTotal = computed(() => selectedItems.value.reduce((s, r) => s + (Number(r.total) || 0), 0));
-const dispatchableRows = computed(() => rows.value.filter(canDispatch));
-const allVisibleSelected = computed(() => dispatchableRows.value.length > 0 && dispatchableRows.value.every(isSelected));
+// Tous les statuts sont cochables sauf les commandes déjà payées (Livré payé / Payée reçue).
+// À l'envoi, seules les commandes « à envoyer » changent de statut ; les autres sont
+// rattachées à la livraison sans changement de statut (comportement du serveur).
+const dispatchItems = computed(() => selectedItems.value.filter(isSelectable));
+const movedItems = computed(() => dispatchItems.value.filter((r) => r.livraison));
+const keptStatusItems = computed(() => dispatchItems.value.filter((r) => !canDispatch(r) && !r.livraison));
+const dispatchTotal = computed(() => dispatchItems.value.reduce((s, r) => s + (Number(r.total) || 0), 0));
+// « Afficher la sélection » : toutes les commandes cochées, hors filtres / recherche.
+const showSelectedOnly = ref(false);
+const displayedRows = computed(() => (showSelectedOnly.value ? selectedItems.value : rows.value));
+watch(selectedCount, (n) => {
+  if (!n) showSelectedOnly.value = false;
+});
+const selectableRows = computed(() => displayedRows.value.filter(isSelectable));
+const allVisibleSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every(isSelected));
+
+const PAID_STATUSES = { boutique: ['livre_p', 'payer', 'finalisee'], commande: ['payer_recue'] };
+function isSelectable(row) {
+  return !(PAID_STATUSES[row.space] || []).includes(row.status);
+}
 
 function canDispatch(row) {
   return row.status === (row.space === 'boutique' ? 'sortie' : 'recue_a_mada');
@@ -459,7 +522,7 @@ function isSelected(row) {
   return selected.value.has(keyOf(row));
 }
 function toggleRow(row) {
-  if (!canDispatch(row)) return;
+  if (!isSelectable(row)) return;
   const next = new Map(selected.value);
   const k = keyOf(row);
   if (next.has(k)) next.delete(k);
@@ -468,8 +531,8 @@ function toggleRow(row) {
 }
 function toggleAllVisible() {
   const next = new Map(selected.value);
-  if (allVisibleSelected.value) dispatchableRows.value.forEach((r) => next.delete(keyOf(r)));
-  else dispatchableRows.value.forEach((r) => next.set(keyOf(r), r));
+  if (allVisibleSelected.value) selectableRows.value.forEach((r) => next.delete(keyOf(r)));
+  else selectableRows.value.forEach((r) => next.set(keyOf(r), r));
   selected.value = next;
 }
 function clearSelection() {
@@ -582,7 +645,8 @@ function setTab(id) {
 }
 
 function openForm() {
-  Object.assign(form, { livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: selectedCount.value, notes: '' });
+  if (!dispatchItems.value.length) return;
+  Object.assign(form, { livreur_id: '', livreur_nom: '', livreur_telephone: '', nombre_colis: dispatchItems.value.length, notes: '' });
   formError.value = '';
   formOpen.value = true;
   loadLivreurs();
@@ -597,7 +661,8 @@ async function saveForm() {
   if (saving.value || !livreurReady.value) return;
   saving.value = true;
   formError.value = '';
-  const items = selectedItems.value.map((r) => ({ space: r.space, nid: r.nid }));
+  const items = dispatchItems.value.map((r) => ({ space: r.space, nid: r.nid }));
+  const sentKeys = new Set(dispatchItems.value.map(keyOf));
   try {
     const res = await createLivraison({
       items,
@@ -611,16 +676,19 @@ async function saveForm() {
     if (!data.livraison) throw new Error(data.message || "Erreur à l'enregistrement.");
     const errs = data.errors || [];
     const failed = new Set(errs.map((e) => `${e.space}-${e.nid}`));
+    // Garder cochées les commandes en erreur et celles non envoyées (pas « à envoyer »).
     const next = new Map();
     selectedItems.value.forEach((r) => {
-      if (failed.has(keyOf(r))) next.set(keyOf(r), r);
+      if (failed.has(keyOf(r)) || !sentKeys.has(keyOf(r))) next.set(keyOf(r), r);
     });
     selected.value = next;
     if (errs.length) {
       formError.value = `Livraison #${data.livraison.nid} créée, mais ${errs.length} commande(s) en erreur :\n${errs.map((e) => `#${e.nid} : ${e.message}`).join('\n')}`;
     } else {
       formOpen.value = false;
-      notice.value = `Livraison #${data.livraison.nid} enregistrée : ${items.length} commande(s) confiée(s) à ${nom}.`;
+      const moved = Array.isArray(data.moved) ? new Set(data.moved.map((m) => m.nid)).size : 0;
+      notice.value = `Livraison #${data.livraison.nid} enregistrée : ${items.length} commande(s) confiée(s) à ${nom}.`
+        + (moved ? ` ${moved} retirée(s) de leur ancienne livraison.` : '');
     }
     fetchRows(false);
   } catch (e) {

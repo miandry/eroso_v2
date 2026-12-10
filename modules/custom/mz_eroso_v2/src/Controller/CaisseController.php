@@ -32,9 +32,9 @@ class CaisseController extends ControllerBase {
    * Statuts d'une ligne de caisse.
    */
   public const STATUSES = [
-    'en_confirmation' => 'En confirmation',
-    'payement_recue' => 'Paiement reçu',
-    'cancel' => 'Annulé',
+    'en_confirmation' => 'En cours',
+    'payement_recue' => 'Reçue',
+    'cancel' => 'Annulée',
   ];
 
   /**

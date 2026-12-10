@@ -111,15 +111,33 @@
             <span class="text-xs font-normal text-gray-400">{{ counts[t.id] ?? '' }}</span>
           </button>
         </div>
-        <label v-if="displayedRows.length" class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            class="w-4 h-4 accent-amber-600"
-            :checked="allVisibleSelected"
-            @change="toggleAllVisible"
-          />
-          Tout sélectionner
-        </label>
+        <div class="flex items-center gap-3">
+          <button
+            v-if="selectedCount"
+            type="button"
+            :class="[
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border transition-colors',
+              showSelectedOnly
+                ? 'bg-amber-600 border-amber-600 text-white hover:bg-amber-700'
+                : 'bg-white border-amber-300 text-amber-700 hover:bg-amber-50',
+            ]"
+            :aria-pressed="showSelectedOnly"
+            :title="showSelectedOnly ? 'Afficher toutes les commandes' : 'Afficher toutes les commandes sélectionnées'"
+            @click="showSelectedOnly = !showSelectedOnly"
+          >
+            <i :class="showSelectedOnly ? 'ri-list-check' : 'ri-checkbox-multiple-line'"></i>
+            {{ showSelectedOnly ? 'Retour à la liste' : `Afficher la sélection (${selectedCount})` }}
+          </button>
+          <label v-if="displayedRows.length" class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              class="w-4 h-4 accent-amber-600"
+              :checked="allVisibleSelected"
+              @change="toggleAllVisible"
+            />
+            Tout sélectionner
+          </label>
+        </div>
       </div>
 
       <p v-if="activeClient" class="text-xs text-amber-700 mb-3">
@@ -147,7 +165,7 @@
         <div v-if="showSelectedOnly" class="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2 text-sm flex items-center gap-2">
           <i class="ri-filter-3-line"></i>
           <span class="flex-1">Affichage des {{ selectedCount }} commande(s) sélectionnée(s)</span>
-          <button type="button" class="text-xs font-semibold hover:underline" @click="showSelectedOnly = false">Tout afficher</button>
+          <button type="button" class="text-xs font-semibold hover:underline" @click="showSelectedOnly = false">Retour à la liste</button>
         </div>
 
         <article
@@ -720,6 +738,8 @@ async function saveForm() {
 }
 
 function setTab(id) {
+  if (tab.value === id && !showSelectedOnly.value) return;
+  showSelectedOnly.value = false;
   if (tab.value === id) return;
   tab.value = id;
   fetchRows(false);

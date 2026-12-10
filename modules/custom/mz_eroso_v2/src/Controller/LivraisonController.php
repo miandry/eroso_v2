@@ -183,6 +183,30 @@ class LivraisonController extends ControllerBase {
       return new JsonResponse(['status' => FALSE, 'message' => "Erreur à l'enregistrement de la livraison."], 500);
     }
 
+    // Commandes déjà confiées à un autre livreur : on les retire de leur ancienne
+    // fiche (comme « Passer à un autre livreur ») pour qu'elles ne soient que dans
+    // la nouvelle livraison.
+    $moved = [];
+    foreach ($orders as [$space, $node]) {
+      $order_nid = (int) $node->id();
+      $previous = $storage->getQuery()->accessCheck(FALSE)
+        ->condition('type', 'livraison')
+        ->condition('field_livraison_orders', $order_nid)
+        ->condition('nid', (int) $livraison->id(), '<>')
+        ->execute();
+      foreach ($previous ? $storage->loadMultiple($previous) : [] as $old) {
+        try {
+          if ($this->detachOrder($old, $order_nid)) {
+            $this->saveWithLog($old, 'Commande #' . $order_nid . ' transférée dans la livraison #' . $livraison->id() . ' (' . $livreur . ')', $user);
+            $moved[] = ['nid' => $order_nid, 'space' => $space, 'from' => (int) $old->id()];
+          }
+        }
+        catch (\Throwable $e) {
+          $this->getLogger('mz_eroso_v2')->error('livraison detach @nid: @msg', ['@nid' => $order_nid, '@msg' => $e->getMessage()]);
+        }
+      }
+    }
+
     // Passage au statut « chez le livreur » des commandes encore « à envoyer ».
     $updated = [];
     foreach ($orders as [$space, $node]) {
@@ -221,6 +245,7 @@ class LivraisonController extends ControllerBase {
       'status' => empty($errors),
       'livraison' => $this->livraisonSummary($livraison),
       'updated' => $updated,
+      'moved' => $moved,
       'errors' => $errors,
     ]);
   }
