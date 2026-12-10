@@ -36,7 +36,7 @@
                 <span :class="['px-1.5 py-0.5 rounded text-[9px] font-bold uppercase mr-1', e.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700']">
                   {{ e.space === 'boutique' ? 'Boutique' : 'Sur commande' }}
                 </span>
-                {{ e.title }} #{{ e.nid }}
+                #{{ e.nid }} · {{ orderClientLabel(e) }}
               </p>
               <button v-if="!e.error" type="button" class="shrink-0 px-2 py-1 rounded-lg text-xs font-bold bg-fuchsia-50 text-fuchsia-800 hover:bg-fuchsia-100" @click="editNid = e.nid">
                 <i class="ri-edit-line"></i> Modifier
@@ -54,7 +54,7 @@
                 </div>
               </div>
               <p v-if="e.lines?.length" class="text-[11px] text-gray-500 break-words">
-                {{ e.lines.map((l) => l.title + (l.qty ? ' ×' + formatQty(l.qty) : '')).join(' · ') }}
+                {{ e.lines.map((l) => l.title.trim() + (l.qty ? ' ×' + formatQty(l.qty) : '') + (l.created ? ' (' + lineDateLabel(l) + ')' : '')).join(' · ') }}
               </p>
             </template>
           </div>
@@ -80,7 +80,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getLivraisonDetail, getEtiquette } from '../../services/api';
-import { etiquetteValues } from './livraisonShared';
+import { etiquetteValues, lineDateLabel, orderClientLabel } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
 const route = useRoute();
@@ -160,7 +160,7 @@ function printAll() {
       const rows = rowsFor(e)
         .map((r) => `<tr><th>${r.k}</th><td class="${r.total ? 'total' : ''}">${esc(r.v)}</td></tr>`)
         .join('');
-      const items = (e.lines || []).map((x) => `${esc(x.title)}${x.qty ? ` ×${esc(formatQty(x.qty))}` : ''}`).join(' · ');
+      const items = (e.lines || []).map((x) => `${esc(x.title)}${x.qty ? ` ×${esc(formatQty(x.qty))}` : ''}${x.created ? ` (${esc(lineDateLabel(x))})` : ''}`).join(' · ');
       return `<div class="label"><table>${rows}</table>
 <div class="meta">${items ? `<div><b>Articles :</b> ${items}</div>` : ''}<div><b>Livreur :</b> ${livreur}</div>
 <div class="ref">Commande #${esc(e.nid)} · Livraison #${esc(l.nid || nid.value)}</div></div></div>`;

@@ -62,7 +62,8 @@
                   <span :class="['px-1.5 py-0.5 rounded text-[9px] font-bold uppercase', o.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700']">
                     {{ o.space === 'boutique' ? 'Boutique' : 'Sur commande' }}
                   </span>
-                  <p class="text-sm font-semibold text-gray-900 mt-1 break-words">{{ o.title }} <span class="text-[10px] text-gray-400">#{{ o.nid }}</span></p>
+                  <p class="text-sm font-semibold text-gray-900 mt-1 break-words">#{{ o.nid }} · {{ orderClientLabel(o) }}</p>
+                  <p v-if="orderDateLabel(o)" class="text-[11px] text-gray-500">{{ orderDateLabel(o) }}</p>
                   <p class="text-[11px] text-gray-500">{{ statusLabel(o) }}</p>
                 </div>
                 <p class="text-sm font-black text-sky-700 shrink-0">{{ formatPrice(o.total) }} Ar</p>
@@ -109,7 +110,7 @@ import {
   getLivreurs,
 } from '../../services/api';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
-import { getUserRoles } from './livraisonShared';
+import { getUserRoles, orderClientLabel, orderDateLabel } from './livraisonShared';
 
 const props = defineProps({ nid: { type: Number, required: true } });
 const emit = defineEmits(['close', 'changed']);

@@ -146,8 +146,9 @@
                   {{ row.space === 'boutique' ? 'Boutique' : 'Sur commande' }}
                 </span>
                 <p class="text-sm font-bold text-gray-900 leading-snug break-words mt-1">
-                  {{ row.title || (row.space === 'boutique' ? `Vente #${row.nid}` : `Commande #${row.nid}`) }}
+                  {{ orderClientLabel(row) }}
                 </p>
+                <p v-if="orderDateLabel(row)" class="text-[11px] text-gray-500">{{ orderDateLabel(row) }}</p>
               </div>
               <span class="shrink-0 text-[10px] text-gray-400 pt-0.5">#{{ row.nid }}</span>
             </div>
@@ -238,7 +239,7 @@
               <span :class="['px-1.5 py-0.5 rounded text-[9px] font-bold uppercase', o.space === 'boutique' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700']">
                 {{ o.space === 'boutique' ? 'B' : 'C' }}
               </span>
-              <span class="truncate flex-1">{{ o.title }} <span class="text-gray-400">#{{ o.nid }}</span></span>
+              <span class="truncate flex-1">#{{ o.nid }} · {{ orderClientLabel(o) }} <span class="text-gray-400">{{ orderDateLabel(o) }}</span></span>
               <span :class="['shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold', statusClass(o)]">{{ statusLabel(o) }}</span>
               <span class="tabular-nums text-gray-500 shrink-0">{{ formatPrice(o.total) }}</span>
             </li>
@@ -394,7 +395,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useUIStore } from '../../stores/useUIStore';
 import { getLivraisonOrders, createLivraison, getLivraisonList, getLivreurs } from '../../services/api';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
-import { getUserRoles } from './livraisonShared';
+import { getUserRoles, orderClientLabel, orderDateLabel } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
 // Route : /livraison/commandes?space=total|boutique|commande&etape=a_envoyer|en_cours&statut=valeur_machine&vue=historique
@@ -461,7 +462,43 @@ const histSearch = ref(typeof q.hsearch === 'string' ? q.hsearch : '');
 let histTimer = null;
 let histReq = 0;
 
-const selected = ref(new Map());
+// Sélection conservée (localStorage, par utilisateur) : elle survit au
+// changement de page et au rechargement. Vidée par « Vider » / à la déconnexion.
+const SELECTION_KEY = `eroso.livraison.selection.${localStorage.getItem('uid') || localStorage.getItem('username') || 'anon'}`;
+function loadStoredSelection() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SELECTION_KEY) || '[]');
+    return new Map((Array.isArray(list) ? list : [])
+      .filter((r) => r && r.space && r.nid)
+      .map((r) => [`${r.space}-${r.nid}`, r]));
+  } catch {
+    return new Map();
+  }
+}
+const selected = ref(loadStoredSelection());
+watch(selected, (map) => {
+  try {
+    if (map.size) localStorage.setItem(SELECTION_KEY, JSON.stringify([...map.values()]));
+    else localStorage.removeItem(SELECTION_KEY);
+  } catch {
+    // stockage plein / indisponible : la sélection reste en mémoire.
+  }
+});
+// Met à jour les commandes cochées avec les données fraîches de la liste
+// (statut, total…) et décoche celles devenues non cochables (déjà payées).
+function syncSelection(list) {
+  if (!selected.value.size || !list.length) return;
+  let changed = false;
+  const next = new Map(selected.value);
+  list.forEach((row) => {
+    const k = keyOf(row);
+    if (!next.has(k)) return;
+    changed = true;
+    if (isSelectable(row)) next.set(k, row);
+    else next.delete(k);
+  });
+  if (changed) selected.value = next;
+}
 const formOpen = ref(false);
 const saving = ref(false);
 const formError = ref('');
@@ -581,6 +618,7 @@ async function fetchRows(append = false) {
     if (id !== requestId) return;
     const list = Array.isArray(res.data?.rows) ? res.data.rows : [];
     rows.value = append ? [...rows.value, ...list] : list;
+    syncSelection(list);
     total.value = res.data?.total ?? rows.value.length;
     counts.value = res.data?.counts || {};
     page.value = nextPage;

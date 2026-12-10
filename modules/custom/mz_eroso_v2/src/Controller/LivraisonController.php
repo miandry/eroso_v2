@@ -417,42 +417,14 @@ class LivraisonController extends ControllerBase {
         $status = $order->hasField($field) ? (string) ($order->get($field)->value ?? '') : '';
         $total = $order->hasField('field_total') ? (float) ($order->get('field_total')->value ?? 0) : 0.0;
         $sum += $total;
-        $client = '';
-        $client_contact = '';
-        $client_adresse = '';
-        if ($order->hasField('field_client') && !$order->get('field_client')->isEmpty()) {
-          $ref = $order->get('field_client')->entity;
-          $client = $ref ? (string) $ref->label() : '';
-          if ($ref) {
-            $client_contact = $this->firstFieldValue($ref, ['field_telephone', 'field_phone', 'field_contact', 'field_tel']);
-            $client_adresse = $this->firstFieldValue($ref, ['field_adresse', 'field_address', 'field_lieu']);
-          }
-        }
-        $lines = [];
-        if ($order->hasField('field_carts')) {
-          foreach ($order->get('field_carts')->referencedEntities() as $cart) {
-            $product = ($cart->hasField('field_product_id') && !$cart->get('field_product_id')->isEmpty()) ? $cart->get('field_product_id')->entity : NULL;
-            $lines[] = [
-              'title' => $product ? (string) $product->label() : (string) $cart->label(),
-              'qty' => $cart->hasField('field_quantite') ? (float) ($cart->get('field_quantite')->value ?? 0) : 0,
-              'total' => $cart->hasField('field_total') ? (float) ($cart->get('field_total')->value ?? 0) : 0,
-            ];
-          }
-        }
         $orders[] = [
           'nid' => (int) $order->id(),
           'space' => $space,
           'title' => (string) $order->label(),
+          'created' => (int) $order->getCreatedTime(),
           'status' => self::SPACES[$space]['aliases'][$status] ?? $status,
           'total' => $total,
-          'client_name' => $client,
-          'client_contact' => $client_contact,
-          'client_adresse' => $client_adresse,
-          'lines' => $lines,
-          'frais_livraison' => $order->hasField('field_frais_livraison') ? (int) ($order->get('field_frais_livraison')->value ?? 0) : 0,
-          'has_frais_field' => $order->hasField('field_frais_livraison'),
-          'notes' => $order->hasField('field_info') ? (string) ($order->get('field_info')->value ?? '') : '',
-        ];
+        ] + $this->orderDetailFields($order);
       }
       $out['orders'] = $orders;
       $out['orders_total'] = $sum;
@@ -960,6 +932,7 @@ class LivraisonController extends ControllerBase {
           'title' => $product ? (string) $product->label() : (string) $cart->label(),
           'qty' => $cart->hasField('field_quantite') ? (float) ($cart->get('field_quantite')->value ?? 0) : 0,
           'total' => $cart->hasField('field_total') ? (float) ($cart->get('field_total')->value ?? 0) : 0,
+          'created' => (int) $cart->getCreatedTime(),
         ];
       }
     }
@@ -1120,11 +1093,65 @@ class LivraisonController extends ControllerBase {
       return new JsonResponse(['status' => FALSE, 'message' => 'Livreur introuvable.'], 404);
     }
     $stats = $this->livreurStats();
+    $en_cours = array_values($stats['orders'][$nid] ?? []);
+    // Client, téléphone, articles, avance, étiquette : pour la recherche.
+    $storage = $this->entityTypeManager()->getStorage('node');
+    $nodes = $en_cours ? $storage->loadMultiple(array_column($en_cours, 'nid')) : [];
+    foreach ($en_cours as &$row) {
+      if (isset($nodes[$row['nid']])) {
+        $row += $this->orderDetailFields($nodes[$row['nid']]);
+      }
+    }
+    unset($row);
     return new JsonResponse([
       'status' => TRUE,
       'livreur' => $this->livreurRow($node, $stats),
-      'en_cours' => array_values($stats['orders'][$nid] ?? []),
+      'en_cours' => $en_cours,
     ]);
+  }
+
+  /**
+   * Détails d'une commande pour l'affichage / la recherche : client,
+   * téléphone, adresse, lignes, frais, notes, avance, étiquette (colis).
+   */
+  private function orderDetailFields($order): array {
+    $val = static fn (string $field) => $order->hasField($field) ? (string) ($order->get($field)->value ?? '') : '';
+    $client = '';
+    $client_contact = '';
+    $client_adresse = '';
+    if ($order->hasField('field_client') && !$order->get('field_client')->isEmpty()) {
+      $ref = $order->get('field_client')->entity;
+      $client = $ref ? (string) $ref->label() : '';
+      if ($ref) {
+        $client_contact = $this->firstFieldValue($ref, ['field_telephone', 'field_phone', 'field_contact', 'field_tel']);
+        $client_adresse = $this->firstFieldValue($ref, ['field_adresse', 'field_address', 'field_lieu']);
+      }
+    }
+    $lines = [];
+    if ($order->hasField('field_carts')) {
+      foreach ($order->get('field_carts')->referencedEntities() as $cart) {
+        $product = ($cart->hasField('field_product_id') && !$cart->get('field_product_id')->isEmpty()) ? $cart->get('field_product_id')->entity : NULL;
+        $lines[] = [
+          'title' => $product ? (string) $product->label() : (string) $cart->label(),
+          'qty' => $cart->hasField('field_quantite') ? (float) ($cart->get('field_quantite')->value ?? 0) : 0,
+          'total' => $cart->hasField('field_total') ? (float) ($cart->get('field_total')->value ?? 0) : 0,
+          'created' => (int) $cart->getCreatedTime(),
+        ];
+      }
+    }
+    return [
+      'client_name' => $client,
+      'client_contact' => $client_contact,
+      'client_adresse' => $client_adresse,
+      'lines' => $lines,
+      'frais_livraison' => (int) $val('field_frais_livraison'),
+      'has_frais_field' => $order->hasField('field_frais_livraison'),
+      'notes' => $val('field_info'),
+      'avance' => (float) $val('field_avance'),
+      'colis_nom' => $val('field_colis_nom'),
+      'colis_contact' => $val('field_colis_contact'),
+      'colis_adresse' => $val('field_colis_adresse'),
+    ];
   }
 
   /**
