@@ -32,12 +32,16 @@
             </select>
             <span class="text-[11px] text-gray-500">Changer ici passe toute la livraison à un autre livreur.</span>
           </label>
-          <div class="grid grid-cols-3 gap-3">
+          <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.4fr)] gap-3">
             <label class="block">
               <span class="text-xs font-semibold text-gray-600">Colis</span>
               <input v-model.number="head.nombre_colis" :disabled="!canEdit" type="number" min="0" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-base sm:text-sm" />
             </label>
-            <div class="col-span-2 text-right">
+            <label class="block">
+              <span class="text-xs font-semibold text-gray-600">Date de livraison</span>
+              <input v-model="head.date_livraison" :disabled="!canEdit" type="date" required class="mt-1 w-full border border-gray-300 rounded-lg px-2 py-2 text-base sm:text-sm" />
+            </label>
+            <div class="text-right">
               <span class="text-xs font-semibold text-gray-600">Total</span>
               <p class="text-xl font-black text-sky-700 mt-1">{{ formatPrice(liv.orders_total) }} Ar</p>
             </div>
@@ -261,7 +265,7 @@ const error = ref('');
 const notice = ref('');
 const moving = ref(null);
 const moveTo = ref('');
-const head = reactive({ livreur_id: '', nombre_colis: 0, notes: '' });
+const head = reactive({ livreur_id: '', nombre_colis: 0, notes: '', date_livraison: '' });
 const labelOrder = ref(null);
 
 function onLabelSaved(d) {
@@ -278,6 +282,7 @@ const headChanged = computed(() => {
   return (
     head.livreur_id !== (liv.value.livreur_id ? String(liv.value.livreur_id) : '') ||
     Number(head.nombre_colis) !== Number(liv.value.nombre_colis) ||
+    (!!head.date_livraison && head.date_livraison !== (liv.value.date_livraison || '')) ||
     head.notes.trim() !== (liv.value.notes || '')
   );
 });
@@ -288,6 +293,7 @@ function setLiv(data) {
     livreur_id: data.livreur_id ? String(data.livreur_id) : '',
     nombre_colis: data.nombre_colis,
     notes: data.notes || '',
+    date_livraison: data.date_livraison || '',
   });
 }
 
@@ -320,6 +326,7 @@ async function saveHead() {
   notice.value = '';
   try {
     const payload = { nid: nid.value, nombre_colis: Number(head.nombre_colis) || 0, notes: head.notes.trim() };
+    if (head.date_livraison && head.date_livraison !== liv.value.date_livraison) payload.date_livraison = head.date_livraison;
     if (head.livreur_id && head.livreur_id !== String(liv.value.livreur_id || '')) payload.livreur_id = Number(head.livreur_id);
     const res = await updateLivraison(payload);
     if (!res.data?.status) throw new Error(res.data?.message);

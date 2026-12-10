@@ -106,3 +106,15 @@ export function orderDateLabel(o) {
 export function lineDateLabel(l) {
   return l?.created ? new Date(l.created * 1000).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
 }
+
+/** Date du jour au format Y-m-d (heure locale), valeur par défaut d'un <input type="date">. */
+export function todayYmd() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** « 2026-12-10 » → « 10/12/2026 ». */
+export function ymdToFr(ymd) {
+  const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+}
