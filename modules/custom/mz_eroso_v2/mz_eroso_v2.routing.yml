@@ -679,3 +679,27 @@ mz_eroso_v2.api.order.delete:
   requirements:
     _access: 'TRUE'
   methods: [POST]
+
+# Commandes en double : rapport + suppression confirmée (administrateurs).
+mz_eroso_v2.order_doubles:
+  path: '/admin/eroso/order-doubles'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\DuplicateOrdersController::page'
+    _title: 'Commandes en double'
+  requirements:
+    _role: 'administrator'
+  options:
+    _admin_route: TRUE
+    no_cache: TRUE
+
+mz_eroso_v2.order_delete_confirm:
+  path: '/admin/eroso/order-delete/{space}/{nid}'
+  defaults:
+    _form: '\Drupal\mz_eroso_v2\Form\OrderDeleteConfirmForm'
+    _title: 'Supprimer une commande'
+  requirements:
+    _role: 'administrator'
+    space: 'boutique|commande'
+    nid: '\d+'
+  options:
+    _admin_route: TRUE
