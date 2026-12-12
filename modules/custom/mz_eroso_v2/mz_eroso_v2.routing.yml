@@ -711,3 +711,257 @@ mz_eroso_v2.order.check_similar:
   requirements:
     _access: 'TRUE'
   methods: [POST]
+
+# ---------------------------------------------------------------- API v3
+# Auth Bearer (POST /api_solutions/user/login), JSON. Voir docs/API_V3.md.
+mz_eroso_v2.api_v3.products.index:
+  path: '/api/v3/products'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\ProductsApiController::index'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.products.store:
+  path: '/api/v3/products'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\ProductsApiController::store'
+  methods: [POST]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.products.show:
+  path: '/api/v3/products/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\ProductsApiController::show'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.products.update:
+  path: '/api/v3/products/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\ProductsApiController::update'
+  methods: [PATCH]
+  requirements:
+    _access: 'TRUE'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.products.destroy:
+  path: '/api/v3/products/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\ProductsApiController::destroy'
+  methods: [DELETE]
+  requirements:
+    _access: 'TRUE'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.index:
+  path: '/api/v3/orders'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::index'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.store:
+  path: '/api/v3/orders/{space}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::store'
+  methods: [POST]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.show:
+  path: '/api/v3/orders/{space}/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::show'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.update:
+  path: '/api/v3/orders/{space}/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::update'
+  methods: [PATCH]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.destroy:
+  path: '/api/v3/orders/{space}/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::destroy'
+  methods: [DELETE]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.status:
+  path: '/api/v3/orders/{space}/{nid}/status'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::status'
+  methods: [POST]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.avance:
+  path: '/api/v3/orders/{space}/{nid}/avance'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::avance'
+  methods: [POST]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.lines.add:
+  path: '/api/v3/orders/{space}/{nid}/lines'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::addLine'
+  methods: [POST]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.lines.update:
+  path: '/api/v3/orders/{space}/{nid}/lines/{cart_nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::updateLine'
+  methods: [PATCH]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+    nid: '\d+'
+    cart_nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.orders.lines.delete:
+  path: '/api/v3/orders/{space}/{nid}/lines/{cart_nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\OrdersApiController::deleteLine'
+  methods: [DELETE]
+  requirements:
+    _access: 'TRUE'
+    space: 'boutique|commande'
+    nid: '\d+'
+    cart_nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.clients.index:
+  path: '/api/v3/clients'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::clients'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.clients.store:
+  path: '/api/v3/clients'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::clientStore'
+  methods: [POST]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.clients.show:
+  path: '/api/v3/clients/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::client'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.clients.update:
+  path: '/api/v3/clients/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::clientUpdate'
+  methods: [PATCH]
+  requirements:
+    _access: 'TRUE'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.clients.destroy:
+  path: '/api/v3/clients/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::clientDestroy'
+  methods: [DELETE]
+  requirements:
+    _access: 'TRUE'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.livraisons.index:
+  path: '/api/v3/livraisons'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::livraisons'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.livraisons.show:
+  path: '/api/v3/livraisons/{nid}'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::livraison'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+    nid: '\d+'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.caisse.index:
+  path: '/api/v3/caisse'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::caisse'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.openapi:
+  path: '/api/v3/openapi.json'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::openapi'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+mz_eroso_v2.api_v3.docs:
+  path: '/api/v3/docs'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\ApiV3\MiscApiController::docs'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE

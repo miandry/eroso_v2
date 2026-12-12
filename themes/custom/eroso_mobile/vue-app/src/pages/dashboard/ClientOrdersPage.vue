@@ -204,7 +204,7 @@
             </div>
             <div class="flex items-center justify-between gap-2 mt-1">
               <p class="text-lg font-black text-amber-700">{{ formatPrice(row.total) }} Ar</p>
-              <span :class="['text-xs font-semibold px-2 py-0.5 rounded-lg', statusClass(row)]">{{ statusLabel(row) }}</span>
+              <span :class="['text-xs font-semibold px-2 py-0.5 rounded-lg', statusClass(row)]" :title="statusTitle(row)">{{ statusLabel(row) }}</span>
             </div>
             <p v-if="row.client_name" class="text-xs text-gray-600 flex items-center gap-1 mt-1">
               <i class="ri-user-line text-gray-400"></i><span class="break-words">{{ row.client_name }}</span>
@@ -764,15 +764,34 @@ function goBack() {
   else router.push('/dashboard');
 }
 
-function statusLabel(row) {
+// Une commande avec une date de paiement est affichée comme payée,
+// même si son statut enregistré est resté en arrière (ex. "Envoi livreur").
+function displayStatus(row) {
+  if (row.date_paiement && row.status !== 'annuler' && !PAID[row.space]?.includes(row.status)) {
+    return PAID[row.space]?.[0] || row.status;
+  }
+  return row.status;
+}
+
+function rawStatusLabel(row, status) {
   const labels = row.space === 'boutique' ? BOUTIQUE_STATUS_LABELS : COMMANDE_STATUS_LABELS;
-  return labels[row.status] || row.status || 'Sans statut';
+  return labels[status] || status || 'Sans statut';
+}
+
+function statusLabel(row) {
+  return rawStatusLabel(row, displayStatus(row));
+}
+
+function statusTitle(row) {
+  const shown = displayStatus(row);
+  return shown !== row.status ? `Statut enregistré : ${rawStatusLabel(row, row.status)}` : '';
 }
 
 function statusClass(row) {
-  if (row.status === 'annuler') return 'bg-red-50 text-red-600';
-  if (PAID[row.space]?.includes(row.status)) return 'bg-emerald-50 text-emerald-700';
-  if (PENDING[row.space]?.includes(row.status)) return 'bg-orange-50 text-orange-700';
+  const status = displayStatus(row);
+  if (status === 'annuler') return 'bg-red-50 text-red-600';
+  if (PAID[row.space]?.includes(status)) return 'bg-emerald-50 text-emerald-700';
+  if (PENDING[row.space]?.includes(status)) return 'bg-orange-50 text-orange-700';
   return 'bg-gray-100 text-gray-600';
 }
 
@@ -795,6 +814,13 @@ function formatDateTime(ts) {
     minute: '2-digit',
   });
 }
+
+// Mettre une date de paiement propose le statut payé (modifiable avant d'enregistrer).
+watch(() => form.datePaiement, (date) => {
+  if (!date || form.clearDate) return;
+  if (!form.statusBoutique) form.statusBoutique = 'livre_p';
+  if (!form.statusCommande) form.statusCommande = 'payer_recue';
+});
 
 watch(searchQuery, (q, prev) => {
   if (searchTimer) clearTimeout(searchTimer);
