@@ -18,12 +18,14 @@ class CaisseController extends ControllerBase {
     'boutique' => [
       'bundle' => 'order_local',
       'status_field' => 'field_status_local',
+      'paid_status' => 'livre_p',
       // Statut passé à « avance_payer » quand une avance est saisie.
       'to_avance_from' => ['sortie'],
     ],
     'commande' => [
       'bundle' => 'order_commande',
       'status_field' => 'field_status_commande',
+      'paid_status' => 'payer_recue',
       'to_avance_from' => ['draft'],
     ],
   ];
@@ -157,6 +159,7 @@ class CaisseController extends ControllerBase {
 
     $ids = $query->sort('created', 'DESC')->sort('nid', 'DESC')->range($page * $limit, $limit)->execute();
     $rows = [];
+    $orders = [];
     foreach ($storage->loadMultiple($ids) as $n) {
       $order = $n->get('field_caisse_commande')->entity;
       $rows[] = [
@@ -168,7 +171,7 @@ class CaisseController extends ControllerBase {
         'status' => $this->entryStatus($n),
         'note' => $n->hasField('field_info') ? (string) ($n->get('field_info')->value ?? '') : '',
         'author' => $n->getOwner() ? $n->getOwner()->getDisplayName() : '',
-        'order' => $order instanceof NodeInterface ? $this->orderSummary($order) : NULL,
+        'order' => $order instanceof NodeInterface ? ($orders[$order->id()] ??= $this->orderSummary($order, TRUE)) : NULL,
       ];
     }
 
@@ -301,6 +304,7 @@ class CaisseController extends ControllerBase {
     $montant = (float) ($entry->get('field_caisse_montant')->value ?? 0);
     $order = $entry->get('field_caisse_commande')->entity;
     $avance_msg = '';
+    $order_changes = [];
 
     // Annulation ou réactivation : ajuste l'avance de la commande.
     $sign = 0;
@@ -340,21 +344,39 @@ class CaisseController extends ControllerBase {
         elseif ($new > 0 && in_array($order_status, self::SPACES[$space]['to_avance_from'], TRUE)) {
           $order->set($status_field, 'avance_payer');
         }
-        \Drupal::service('mz_eroso_v2.node_revision')->save(
-          $order,
-          'Caisse #' . $entry->id() . ' ' . self::STATUSES[$new_status] . ' : avance ' . $old . ' → ' . $new . ' Ar',
-          $uid,
-        );
+        $order_changes[] = 'avance ' . $old . ' → ' . $new . ' Ar';
         $avance_msg = ' Avance commande : ' . number_format($new, 0, ',', ' ') . ' Ar.';
       }
     }
 
-    $entry->set('field_caisse_status', $new_status);
-    \Drupal::service('mz_eroso_v2.node_revision')->save(
-      $entry,
-      'Statut caisse : ' . self::STATUSES[$old_status] . ' → ' . self::STATUSES[$new_status],
-      $uid,
-    );
+    if ($new_status === 'payement_recue' && $order instanceof NodeInterface && $order->hasField('field_avance')) {
+      $space = $order->bundle() === 'order_local' ? 'boutique' : 'commande';
+      $status_field = self::SPACES[$space]['status_field'];
+      $order_status = (string) ($order->get($status_field)->value ?? '');
+      $paid_status = self::SPACES[$space]['paid_status'];
+      $total = round((float) ($order->get('field_total')->value ?? 0), 2);
+      $avance = round((float) ($order->get('field_avance')->value ?? 0), 2);
+      if ($total > 0 && $avance === $total && $order_status !== 'annuler' && $order_status !== $paid_status) {
+        $order->set($status_field, $paid_status);
+        $order_changes[] = 'statut ' . $order_status . ' → ' . $paid_status;
+        $avance_msg .= ' Commande marquée comme payée.';
+      }
+    }
+
+    $revision_log = \Drupal::service('mz_eroso_v2.node_revision');
+    $transaction = \Drupal::database()->startTransaction();
+    try {
+      if ($order_changes) {
+        $revision_log->save($order, 'Caisse #' . $entry->id() . ' ' . self::STATUSES[$new_status] . ' : ' . implode(', ', $order_changes), $uid);
+      }
+      $entry->set('field_caisse_status', $new_status);
+      $revision_log->save($entry, 'Statut caisse : ' . self::STATUSES[$old_status] . ' → ' . self::STATUSES[$new_status], $uid);
+    }
+    catch (\Throwable $e) {
+      $transaction->rollBack();
+      throw $e;
+    }
+    unset($transaction);
 
     return new JsonResponse([
       'status' => TRUE,
@@ -382,20 +404,18 @@ class CaisseController extends ControllerBase {
     return ($order && $order->bundle() === self::SPACES[$space]['bundle']) ? $order : NULL;
   }
 
-  private function orderSummary(NodeInterface $order): array {
+  private function orderSummary(NodeInterface $order, bool $with_details = FALSE): array {
     $space = $order->bundle() === 'order_local' ? 'boutique' : 'commande';
     $status_field = self::SPACES[$space]['status_field'];
-    $client = '';
-    if ($order->hasField('field_client') && $order->get('field_client')->entity) {
-      $client = $order->get('field_client')->entity->label();
-    }
+    $client_node = $order->hasField('field_client') ? $order->get('field_client')->entity : NULL;
+    $client = (string) ($client_node?->label() ?? '');
     $info = $order->hasField('field_info') ? (string) ($order->get('field_info')->value ?? '') : '';
     if ($client === '' && $info !== '') {
       $client = trim(strtok($info, "\n"));
     }
     $total = (float) ($order->get('field_total')->value ?? 0);
     $avance = $order->hasField('field_avance') ? (float) ($order->get('field_avance')->value ?? 0) : 0.0;
-    return [
+    $summary = [
       'nid' => (int) $order->id(),
       'space' => $space,
       'title' => $order->label(),
@@ -406,6 +426,32 @@ class CaisseController extends ControllerBase {
       'reste' => max(0, $total - $avance),
       'created' => (int) $order->getCreatedTime(),
     ];
+    if ($with_details) {
+      $summary['client_contact'] = $this->firstFieldValue($client_node, ['field_telephone', 'field_phone', 'field_contact', 'field_tel']);
+      $summary['client_address'] = $this->firstFieldValue($client_node, ['field_adresse', 'field_address', 'field_lieu']);
+      $summary['notes'] = $info;
+      $summary['products'] = [];
+      if ($order->hasField('field_carts')) {
+        foreach ($order->get('field_carts')->referencedEntities() as $cart) {
+          $product = $cart->hasField('field_product_id') ? $cart->get('field_product_id')->entity : NULL;
+          $summary['products'][] = [
+            'nid' => (int) $cart->id(),
+            'title' => (string) ($product?->label() ?? $cart->label()),
+            'quantity' => $cart->hasField('field_quantite') ? (float) ($cart->get('field_quantite')->value ?? 0) : 0,
+          ];
+        }
+      }
+    }
+    return $summary;
+  }
+
+  private function firstFieldValue(?NodeInterface $node, array $fields): string {
+    foreach ($fields as $field) {
+      if ($node?->hasField($field) && !$node->get($field)->isEmpty()) {
+        return (string) $node->get($field)->value;
+      }
+    }
+    return '';
   }
 
   private function dayTimestamp(string $ymd, bool $end): ?int {

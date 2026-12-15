@@ -664,6 +664,95 @@ class OrderCommandeApiController extends ControllerBase {
   }
 
   /**
+   * Déplace les lignes sélectionnées dans une nouvelle commande.
+   */
+  public function splitCartLines(Request $request): JsonResponse {
+    $ctx = $this->loadEditableOrderCommande($request, ['order_nid', 'cart_nids'], 'scinder une commande');
+    if ($ctx instanceof JsonResponse) {
+      return $ctx;
+    }
+    [$order, $user, $body] = $ctx;
+    $selected = $body['cart_nids'];
+    if (!is_array($selected) || array_filter($selected, static fn ($id) => !is_int($id) || $id < 1)) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Sélectionnez des lignes valides.'], 400);
+    }
+
+    $lock = \Drupal::lock();
+    $key = 'mz_eroso_v2.split_order.' . $order->id();
+    if (!$lock->acquire($key)) {
+      return new JsonResponse(['status' => FALSE, 'message' => 'Une séparation est déjà en cours.'], 409);
+    }
+    try {
+      $order = \Drupal::entityTypeManager()->getStorage('node')->loadUnchanged($order->id());
+      if (!$order) {
+        return new JsonResponse(['status' => FALSE, 'message' => 'Commande introuvable.'], 404);
+      }
+      $status = (string) ($order->get('field_status_commande')->value ?? '');
+      if (in_array($status, ['annuler', 'payer_recue'], TRUE)) {
+        return new JsonResponse(['status' => FALSE, 'message' => 'Une commande annulée ou payée ne peut pas être scindée.'], 422);
+      }
+      $cart_ids = $this->orderCartIds($order);
+      $moved = array_values(array_intersect($cart_ids, $selected));
+      $remaining = array_values(array_diff($cart_ids, $selected));
+      if (array_diff($selected, $moved)) {
+        return new JsonResponse(['status' => FALSE, 'message' => 'La sélection a changé. Actualisez la commande.'], 409);
+      }
+      if (!$remaining) {
+        return new JsonResponse(['status' => FALSE, 'message' => 'Gardez au moins un article dans la commande d’origine.'], 422);
+      }
+      $carts = Node::loadMultiple($moved);
+      if (array_diff($moved, array_keys($carts))) {
+        return new JsonResponse(['status' => FALSE, 'message' => 'Un article sélectionné est introuvable.'], 409);
+      }
+      foreach ($carts as $cart) {
+        if ($cart->bundle() !== 'cart_commande' || ($cart->hasField('field_status_cart_commande') && $cart->get('field_status_cart_commande')->value === 'transfer_vers_boutique')) {
+          return new JsonResponse(['status' => FALSE, 'message' => 'La sélection contient un article non déplaçable.'], 422);
+        }
+      }
+
+      $order->set('field_carts', $remaining);
+      $this->recomputeOrderCommandeTotal($order);
+      if ($refusal = $this->refuseBelowAvance($order, (float) $order->get('field_total')->value)) {
+        return $refusal;
+      }
+      $new_order = Node::create([
+        'type' => 'order_commande',
+        'title' => 'Commande séparée de #' . $order->id(),
+        'uid' => $user->id(),
+        'field_carts' => $moved,
+        'field_status_commande' => $status === 'avance_payer' ? 'draft' : ($status ?: 'draft'),
+      ]);
+      foreach (['field_client', 'field_info'] as $field) {
+        $this->copyNodeField($order, $new_order, $field);
+      }
+      if ($new_order->hasField('field_date')) {
+        $new_order->set('field_date', date('Y-m-d'));
+      }
+      $this->recomputeOrderCommandeTotal($new_order);
+
+      $transaction = \Drupal::database()->startTransaction();
+      try {
+        $this->saveNodeRevision($new_order, 'Articles déplacés depuis la commande #' . $order->id(), (int) $user->id());
+        $this->saveNodeRevision($order, 'Articles déplacés vers la commande #' . $new_order->id(), (int) $user->id());
+      }
+      catch (\Throwable $e) {
+        $transaction->rollBack();
+        throw $e;
+      }
+      unset($transaction);
+
+      return new JsonResponse(['status' => TRUE, 'order_nid' => (int) $new_order->id()], 201);
+    }
+    catch (\Throwable $e) {
+      \Drupal::logger('mz_eroso_v2')->error('Split order_commande: @message', ['@message' => $e->getMessage()]);
+      return new JsonResponse(['status' => FALSE, 'message' => 'Impossible de créer la nouvelle commande.'], 500);
+    }
+    finally {
+      $lock->release($key);
+    }
+  }
+
+  /**
    * Ajoute une ligne cart_commande à une commande (admin / content_editor).
    *
    * POST JSON: order_nid, product_nid, quantite (entier ≥ 1),

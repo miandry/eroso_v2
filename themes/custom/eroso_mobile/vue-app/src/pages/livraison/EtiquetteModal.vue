@@ -80,7 +80,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { getEtiquette, saveEtiquette } from '../../services/api';
-import { getUserRoles, etiquetteValues, ymdToFr } from './livraisonShared';
+import { getUserRoles, etiquetteValues, remainingAmount, ymdToFr } from './livraisonShared';
 
 const props = defineProps({
   orderNid: { type: Number, required: true },
@@ -117,7 +117,8 @@ const livreur = computed(() => {
   return { nom: l.livreur_nom || '', tel: l.livreur_telephone || '', date: l.date_livraison || '' };
 });
 const prix = computed(() => Number(data.value?.total) || 0);
-const total = computed(() => prix.value + (Number(label.frais) || 0));
+const avance = computed(() => Number(data.value?.avance) || 0);
+const reste = computed(() => remainingAmount(data.value || {}, label.frais));
 const changed = computed(
   () =>
     label.nom.trim() !== savedLabel.value.nom ||
@@ -131,8 +132,9 @@ const rows = computed(() => [
   { key: 'contact', label: 'Contact', edit: true, type: 'tel' },
   { key: 'adresse', label: 'Adresse', edit: true },
   { key: 'prix', label: 'Prix du colis', value: `${formatPrice(prix.value)} Ar` },
+  { key: 'avance', label: 'Avance payée', value: `${formatPrice(avance.value)} Ar` },
   { key: 'frais', label: 'Livraison', edit: canEdit, type: 'number', value: `${formatPrice(label.frais)} Ar` },
-  { key: 'total', label: 'Montant total', value: `${formatPrice(total.value)} Ar` },
+  { key: 'total', label: 'Reste à payer', value: `${formatPrice(reste.value)} Ar` },
 ]);
 
 async function load() {
@@ -211,8 +213,9 @@ ${tr('Nom', esc(label.nom))}
 ${tr('Contact', esc(label.contact))}
 ${tr('Adresse', esc(label.adresse))}
 ${tr('Prix du colis', `${esc(formatPrice(prix.value))} Ar`)}
+${tr('Avance payée', `${esc(formatPrice(avance.value))} Ar`)}
 ${tr('Livraison', `${esc(formatPrice(label.frais))} Ar`)}
-${tr('Montant total', `${esc(formatPrice(total.value))} Ar`, 'total')}
+${tr('Reste à payer', `${esc(formatPrice(reste.value))} Ar`, 'total')}
 </table>
 <div class="meta">
   <div><b>Articles :</b><ul>${items || '<li>—</li>'}</ul></div>

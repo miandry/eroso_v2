@@ -514,6 +514,10 @@ class LivraisonController extends ControllerBase {
     $query->addField('n', 'created');
     $query->addField('n', 'changed');
     $query->addField('t', 'field_total_value', 'total');
+    if (\Drupal::database()->schema()->tableExists('node__field_avance')) {
+      $query->leftJoin('node__field_avance', 'av', 'av.entity_id = n.nid AND av.deleted = 0 AND av.delta = 0 AND av.langcode = n.langcode');
+      $query->addField('av', 'field_avance_value', 'avance');
+    }
     $query->addField('s', $def['status_field'] . '_value', 'status');
     if ($has_info) {
       $query->addField('fi', 'field_info_value', 'notes');
@@ -540,6 +544,7 @@ class LivraisonController extends ControllerBase {
         'created' => (int) $row->created,
         'changed' => (int) $row->changed,
         'total' => (float) ($row->total ?? 0),
+        'avance' => (float) ($row->avance ?? 0),
         'status' => $def['aliases'][$status] ?? $status,
         'notes' => isset($row->notes) ? (string) $row->notes : '',
         'client_name' => isset($row->client_name) ? (string) $row->client_name : '',
@@ -984,7 +989,9 @@ class LivraisonController extends ControllerBase {
       'nid' => (int) $order->id(),
       'space' => $space,
       'title' => (string) $order->label(),
+      'status' => $val(self::SPACES[$space]['status_field']),
       'total' => $order->hasField('field_total') ? (float) ($order->get('field_total')->value ?? 0) : 0.0,
+      'avance' => (float) $val('field_avance'),
       'notes' => $val('field_info'),
       'client_name' => $client,
       'client_contact' => $client_contact,

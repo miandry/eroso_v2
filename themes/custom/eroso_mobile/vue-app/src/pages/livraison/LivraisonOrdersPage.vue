@@ -153,7 +153,10 @@
               <span class="shrink-0 text-[10px] text-gray-400 pt-0.5">#{{ row.nid }}</span>
             </div>
             <div class="flex items-center justify-between gap-2 mt-1">
-              <p class="text-lg font-black text-sky-700">{{ formatPrice(row.total) }} Ar</p>
+              <div>
+                <p class="text-xs text-gray-600">Avance payée · {{ formatPrice(row.avance) }} Ar</p>
+                <p class="text-xs text-gray-600">Reste à payer <strong class="text-lg font-black text-sky-700">{{ formatPrice(remainingAmount(row)) }} Ar</strong></p>
+              </div>
               <span :class="['text-xs font-semibold px-2 py-0.5 rounded-lg', statusClass(row)]">{{ statusLabel(row) }}</span>
             </div>
             <p v-if="row.client_name" class="text-xs text-gray-600 flex items-center gap-1 mt-1">
@@ -229,7 +232,7 @@
               </p>
             </div>
             <div class="text-right shrink-0">
-              <p class="text-sm font-black text-sky-700">{{ formatPrice(l.orders_total) }} Ar</p>
+              <p class="text-xs text-gray-600">Reste à payer <strong class="text-sm font-black text-sky-700">{{ formatPrice(sumRemaining(l.orders)) }} Ar</strong></p>
               <p class="text-[11px] text-gray-500">{{ l.nombre_colis }} colis · {{ l.orders_count }} commande(s)</p>
               <p v-if="l.date_livraison" class="text-xs font-semibold text-gray-800 mt-0.5"><i class="ri-calendar-line text-sky-600"></i> Livraison {{ ymdToFr(l.date_livraison) }}</p>
             </div>
@@ -242,7 +245,10 @@
               </span>
               <span class="truncate flex-1">#{{ o.nid }} · {{ orderClientLabel(o) }} <span class="text-gray-400">{{ orderDateLabel(o) }}</span></span>
               <span :class="['shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold', statusClass(o)]">{{ statusLabel(o) }}</span>
-              <span class="tabular-nums text-gray-500 shrink-0">{{ formatPrice(o.total) }}</span>
+              <span class="tabular-nums text-gray-600 shrink-0 text-right">
+                <span class="block">Avance payée · {{ formatPrice(o.avance) }} Ar</span>
+                <span>Reste à payer <strong class="text-sky-700">{{ formatPrice(remainingAmount(o)) }} Ar</strong></span>
+              </span>
             </li>
           </ul>
           <p class="text-[10px] text-gray-400 mt-2">
@@ -302,7 +308,7 @@
         </div>
         <div class="mx-5 mb-2 rounded-xl bg-sky-50 border border-sky-100 px-4 py-3">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-sky-800 uppercase tracking-wide">Montant total</span>
+            <span class="text-xs font-semibold text-sky-800 uppercase tracking-wide">Reste à payer</span>
             <span class="text-xl font-black text-sky-700">{{ formatPrice(dispatchTotal) }} Ar</span>
           </div>
           <p class="text-xs text-gray-500 mt-1">
@@ -400,7 +406,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useUIStore } from '../../stores/useUIStore';
 import { getLivraisonOrders, createLivraison, getLivraisonList, getLivreurs } from '../../services/api';
 import { STATUS_LABELS as COMMANDE_STATUS_LABELS } from '../eroso_commande/orderCommandeShared';
-import { getUserRoles, orderClientLabel, orderDateLabel, todayYmd, ymdToFr } from './livraisonShared';
+import { getUserRoles, isOrderPaid, orderClientLabel, orderDateLabel, remainingAmount, todayYmd, ymdToFr } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
 // Route : /livraison/commandes?space=total|boutique|commande&etape=a_envoyer|en_cours&statut=valeur_machine&vue=historique
@@ -531,14 +537,14 @@ const selectedCount = computed(() => selected.value.size);
 const selectedItems = computed(() => [...selected.value.values()]);
 const selectedBoutique = computed(() => selectedItems.value.filter((r) => r.space === 'boutique'));
 const selectedCommande = computed(() => selectedItems.value.filter((r) => r.space === 'commande'));
-const selectedTotal = computed(() => selectedItems.value.reduce((s, r) => s + (Number(r.total) || 0), 0));
+const selectedTotal = computed(() => sumRemaining(selectedItems.value));
 // Tous les statuts sont cochables sauf les commandes déjà payées (Livré payé / Payée reçue).
 // À l'envoi, seules les commandes « à envoyer » changent de statut ; les autres sont
 // rattachées à la livraison sans changement de statut (comportement du serveur).
 const dispatchItems = computed(() => selectedItems.value.filter(isSelectable));
 const movedItems = computed(() => dispatchItems.value.filter((r) => r.livraison));
 const keptStatusItems = computed(() => dispatchItems.value.filter((r) => !canDispatch(r) && !r.livraison));
-const dispatchTotal = computed(() => dispatchItems.value.reduce((s, r) => s + (Number(r.total) || 0), 0));
+const dispatchTotal = computed(() => sumRemaining(dispatchItems.value));
 // « Afficher la sélection » : toutes les commandes cochées, hors filtres / recherche.
 const showSelectedOnly = ref(false);
 const displayedRows = computed(() => (showSelectedOnly.value ? selectedItems.value : rows.value));
@@ -548,9 +554,12 @@ watch(selectedCount, (n) => {
 const selectableRows = computed(() => displayedRows.value.filter(isSelectable));
 const allVisibleSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every(isSelected));
 
-const PAID_STATUSES = { boutique: ['livre_p', 'payer', 'finalisee'], commande: ['payer_recue'] };
 function isSelectable(row) {
-  return !(PAID_STATUSES[row.space] || []).includes(row.status);
+  return !isOrderPaid(row);
+}
+
+function sumRemaining(rows = []) {
+  return rows.reduce((sum, row) => sum + remainingAmount(row), 0);
 }
 
 function canDispatch(row) {

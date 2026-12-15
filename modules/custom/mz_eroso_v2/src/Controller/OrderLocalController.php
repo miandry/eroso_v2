@@ -640,7 +640,7 @@ class OrderLocalController extends ControllerBase {
   /**
    * Supprime définitivement une commande (administrateur uniquement).
    *
-   * Body : { "space": "boutique"|"commande", "nid": 123 }.
+   * Body : { "space": "boutique"|"commande", "nid": 123, "restore_stock"?: bool }.
    * Boutique : si le stock était sorti (statut ni annulé ni demande web), il est
    * remis (mouvement « in » + stock par attribut). Supprime aussi les lignes
    * panier, les lignes de caisse liées et retire la commande des livraisons.
@@ -666,8 +666,10 @@ class OrderLocalController extends ControllerBase {
       return new JsonResponse(['status' => FALSE, 'message' => 'Commande introuvable.'], 404);
     }
 
+    $transaction = \Drupal::database()->startTransaction();
     try {
-      $result = $this->deleteOrderNode($order, $space, $user);
+      $result = $this->deleteOrderNode($order, $space, $user, ($body['restore_stock'] ?? TRUE) === TRUE);
+      unset($transaction);
       return new JsonResponse([
         'status' => TRUE,
         'message' => 'Commande supprimée.',
@@ -677,6 +679,9 @@ class OrderLocalController extends ControllerBase {
       ]);
     }
     catch (\Throwable $e) {
+      if (isset($transaction)) {
+        $transaction->rollBack();
+      }
       \Drupal::logger('mz_eroso_v2')->error('Delete order error: @msg', ['@msg' => $e->getMessage()]);
       return new JsonResponse(['status' => FALSE, 'message' => 'Erreur serveur: ' . $e->getMessage()], 500);
     }
@@ -723,7 +728,7 @@ class OrderLocalController extends ControllerBase {
    * @return array
    *   ['restored' => string[], 'caisse_deleted' => int, 'kept_carts' => int[]]
    */
-  public function deleteOrderNode(Node $order, string $space, AccountInterface $user): array {
+  public function deleteOrderNode(Node $order, string $space, AccountInterface $user, bool $restore_stock = TRUE): array {
     $nid = (int) $order->id();
     $node_storage = $this->entityTypeManager()->getStorage('node');
     $uid = (int) $user->id();
@@ -755,7 +760,7 @@ class OrderLocalController extends ControllerBase {
 
     // Boutique : remettre le stock sorti.
     $status = $order->hasField('field_status_local') ? (string) ($order->get('field_status_local')->value ?? '') : '';
-    if ($space === 'boutique' && !in_array($status, ['annuler', 'annule', 'demande_web'], TRUE)) {
+    if ($restore_stock && $space === 'boutique' && !in_array($status, ['annuler', 'annule', 'demande_web'], TRUE)) {
       foreach ($carts as $cart) {
         if ($cart->bundle() !== 'cart') {
           continue;
@@ -1892,8 +1897,10 @@ class OrderLocalController extends ControllerBase {
       $line_total = (float) $cart->get('field_total')->value;
     }
 
+    $restore_stock = ($body['restore_stock'] ?? TRUE) === TRUE && !in_array($status_local, ['annuler', 'annule', 'demande_web'], TRUE);
+    $transaction = \Drupal::database()->startTransaction();
     try {
-      if ($product_id && $quantity > 0) {
+      if ($restore_stock && $product_id && $quantity > 0) {
         $product = Node::load((int) $product_id);
         if ($product && $product->bundle() === 'product') {
           $stock_node = Node::create([
@@ -1927,6 +1934,12 @@ class OrderLocalController extends ControllerBase {
             'API order_local : entrée stock (suppression ligne) — « ' . $product->getTitle() . ' » (qté ' . $quantity . ')',
             (int) $user->id(),
           );
+          if ($cart->hasField('field_attributs') && !$cart->get('field_attributs')->isEmpty()) {
+            $selection = json_decode((string) $cart->get('field_attributs')->value, TRUE);
+            if (is_array($selection) && $selection) {
+              $this->adjustAttributeStock((int) $product->id(), $selection, $quantity, (int) $user->id());
+            }
+          }
         }
       }
 
@@ -1963,13 +1976,15 @@ class OrderLocalController extends ControllerBase {
 
       $cart->delete();
     }
-    catch (\Exception $e) {
+    catch (\Throwable $e) {
+      $transaction->rollBack();
       \Drupal::logger('mz_eroso_v2')->error('Delete cart line error: @msg', ['@msg' => $e->getMessage()]);
       return new JsonResponse([
         'status' => FALSE,
         'message' => 'Erreur serveur: ' . $e->getMessage(),
       ], 500);
     }
+    unset($transaction);
 
     return new JsonResponse([
       'status' => TRUE,

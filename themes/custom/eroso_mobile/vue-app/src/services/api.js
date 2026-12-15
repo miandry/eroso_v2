@@ -137,8 +137,8 @@ export function cancelOrderLocal(payload) {
 }
 
 /** Suppression définitive d'une commande (admin). space: boutique | commande */
-export function deleteOrder({ space, nid }) {
-  return api.post('/api/v2/order/delete', { space, nid });
+export function deleteOrder({ space, nid, restore_stock }) {
+  return api.post('/api/v2/order/delete', { space, nid, restore_stock });
 }
 
 // mz_eroso_v2 - update field_status_local (admin only)
@@ -467,6 +467,14 @@ export function deleteOrderCommandeCartLine(payload) {
   return api.post('/api/v2/order-commande/delete-cart-line', {
     ...payload,
     token: payload.token || localStorage.getItem('token') || '',
+  });
+}
+
+export function splitOrderCommandeCartLines(orderNid, cartNids) {
+  return api.post('/api/v2/order-commande/split-cart-lines', {
+    order_nid: orderNid,
+    cart_nids: cartNids,
+    token: localStorage.getItem('token') || '',
   });
 }
 

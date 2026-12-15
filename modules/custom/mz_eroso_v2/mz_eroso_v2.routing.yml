@@ -117,6 +117,14 @@ mz_eroso_v2.order_commande.delete_cart_line:
     _access: 'TRUE'
   methods: [POST]
 
+mz_eroso_v2.order_commande.split_cart_lines:
+  path: '/api/v2/order-commande/split-cart-lines'
+  defaults:
+    _controller: '\Drupal\mz_eroso_v2\Controller\OrderCommandeApiController::splitCartLines'
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+
 mz_eroso_v2.order_commande.add_cart_line:
   path: '/api/v2/order-commande/add-cart-line'
   defaults:

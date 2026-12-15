@@ -31,6 +31,19 @@ export const LIVRAISON_TYPES = {
   },
 };
 
+const PAID_STATUSES = { boutique: ['livre_p', 'payer', 'finalisee'], commande: ['payer_recue'] };
+
+export function isOrderPaid(order) {
+  return (PAID_STATUSES[order.space] || []).includes(order.status);
+}
+
+export function remainingAmount(order, deliveryFee = 0) {
+  const total = Number(order.total) || 0;
+  const advance = Number(order.avance) || 0;
+  const parcelBalance = isOrderPaid(order) ? 0 : total - advance;
+  return Math.max(0, parcelBalance + (Number(deliveryFee) || 0));
+}
+
 export function getStage(type, stageId) {
   const t = LIVRAISON_TYPES[type];
   if (!t) return null;
