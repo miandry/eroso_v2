@@ -81,7 +81,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getLivraisonDetail, getEtiquette } from '../../services/api';
-import { etiquetteValues, lineDateLabel, orderClientLabel, ymdToFr } from './livraisonShared';
+import { etiquetteValues, lineDateLabel, orderClientLabel, remainingAmount, ymdToFr } from './livraisonShared';
 import EtiquetteModal from './EtiquetteModal.vue';
 
 const route = useRoute();
@@ -97,7 +97,7 @@ const editNid = ref(null);
 function toLabel(d) {
   const v = etiquetteValues(d);
   const prix = Number(d.total) || 0;
-  return { ...d, ...v, prix, montant: prix + v.frais };
+  return { ...d, ...v, prix, montant: remainingAmount(d, v.frais) };
 }
 
 async function loadLabel(o) {
@@ -139,8 +139,9 @@ function rowsFor(e) {
     { k: 'Contact', v: e.contact },
     { k: 'Adresse', v: e.adresse },
     { k: 'Prix du colis', v: `${formatPrice(e.prix)} Ar` },
+    { k: 'Avance payée', v: `${formatPrice(e.avance)} Ar` },
     { k: 'Livraison', v: `${formatPrice(e.frais)} Ar` },
-    { k: 'Montant total', v: `${formatPrice(e.montant)} Ar`, total: true },
+    { k: 'Reste à payer', v: `${formatPrice(e.montant)} Ar`, total: true },
   ];
 }
 

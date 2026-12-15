@@ -19,7 +19,7 @@
       </div>
     </nav>
 
-    <main class="pt-16 pb-24 px-4 lg:ml-64">
+    <main class="pt-16 pb-12 px-3 sm:px-4 sm:pb-24 lg:ml-64">
       <div v-if="loadError" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
         Impossible de charger cette commande.
       </div>
@@ -30,7 +30,7 @@
       </div>
 
       <template v-else-if="order">
-        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 mb-4">
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3 mb-3 sm:p-4 sm:mb-4">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 flex-1">
               <p class="text-sm font-bold leading-snug">
@@ -143,12 +143,12 @@
 
           <ul
             v-if="order.cartLines && order.cartLines.length > 0"
-            class="mt-4 space-y-0 border-t border-gray-100 pt-4"
+            class="mt-3 border-t border-gray-100 pt-2 sm:mt-4 sm:pt-4"
           >
             <li
               v-for="(line, idx) in order.cartLines"
               :key="line.nid || idx"
-              class="border-b border-gray-100 pb-3 mb-3 last:border-0 last:pb-0 last:mb-0"
+              class="border-b border-gray-100 pb-2 mb-2 sm:pb-3 sm:mb-3 last:border-0 last:pb-0 last:mb-0"
             >
               <div class="flex items-start gap-3">
                 <label
@@ -160,10 +160,12 @@
                     type="checkbox"
                     class="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
                     :checked="isLineSelected(line)"
+                    :aria-label="`Sélectionner ${line.productTitle || line.title}`"
+                    :disabled="splitting || transferring"
                     @change="toggleLineSelection(line)"
                   >
                 </label>
-                <div class="shrink-0 w-14 h-14 rounded-lg bg-gray-100 border border-gray-200 overflow-hidden flex items-center justify-center">
+                <div class="shrink-0 w-10 h-10 sm:w-14 sm:h-14 rounded-lg bg-gray-100 border border-gray-200 overflow-hidden flex items-center justify-center">
                   <img
                     v-if="getLineImage(line)"
                     :src="getLineImage(line)"
@@ -250,7 +252,7 @@
               >
                 {{ qtyError }}
               </p>
-              <div class="mt-1.5 ml-[4.25rem] flex flex-wrap items-center gap-2">
+              <div class="mt-1 flex flex-wrap items-center gap-1.5 sm:mt-1.5 sm:ml-[4.25rem] sm:gap-2">
                 <span
                   :class="[
                     'inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold',
@@ -290,7 +292,8 @@
                 </button>
                 <label
                   v-if="canTransferToBoutique && line.nid && isLineTransferable(line)"
-                  class="inline-flex items-center gap-1.5 text-[11px] text-indigo-700 ml-auto"
+                  class="items-center gap-1.5 text-[11px] text-indigo-700 sm:ml-auto sm:inline-flex"
+                  :class="isLineSelected(line) ? 'inline-flex' : 'hidden'"
                   @click.stop
                 >
                   <span class="font-semibold">Transférer</span>
@@ -434,14 +437,8 @@
 
           <div
             v-if="canTransferToBoutique && order.cartLines && order.cartLines.length > 0"
-            class="mt-4 pt-4 border-t border-indigo-100"
+            class="mt-3 border-t border-indigo-100 pt-2 sm:mt-4 sm:pt-4"
           >
-            <h3 class="text-xs font-bold text-indigo-800 uppercase tracking-wide mb-1">
-              Transfert vers catalogue boutique
-            </h3>
-            <p class="text-[11px] text-gray-500 mb-3">
-              Indiquez la quantité à transférer par ligne. Le stock boutique est crédité ; le product_commande est décrémenté et supprimé si son stock atteint 0.
-            </p>
             <div class="flex flex-wrap items-center gap-2 mb-2">
               <button
                 type="button"
@@ -458,10 +455,31 @@
                 Effacer
               </button>
             </div>
+            <div v-if="order.status !== 'payer_recue'" class="mb-2 sm:mb-4">
+              <button
+                type="button"
+                class="inline-flex max-w-full rounded-lg border border-indigo-300 px-3 py-2 text-xs sm:text-sm font-bold text-indigo-800 disabled:opacity-50"
+                :disabled="splitting || transferring || !selectedCartNids.length || selectedCartNids.length >= order.cartLines.length"
+                @click="createOrderFromSelection"
+              >
+                {{ splitting ? 'Création…' : 'Créer une commande' }}
+              </button>
+              <p v-if="selectedCartNids.length >= order.cartLines.length" class="mt-1 text-xs text-gray-600">Gardez au moins un article dans la commande d’origine.</p>
+              <p v-if="splitError" role="alert" class="mt-1 text-xs text-red-600">{{ splitError }}</p>
+              <router-link v-if="newOrderNid" :to="`/sur-commande/order/${newOrderNid}`" class="mt-1 inline-block text-sm font-semibold text-green-700 underline">
+                Ouvrir la nouvelle commande #{{ newOrderNid }}
+              </router-link>
+            </div>
+            <h3 class="text-xs font-bold text-indigo-800 uppercase tracking-wide mb-1">
+              Transfert vers catalogue boutique
+            </h3>
+            <p class="hidden sm:block text-[11px] text-gray-500 mb-3">
+              Indiquez la quantité à transférer par ligne. Le stock boutique est crédité ; le product_commande est décrémenté et supprimé si son stock atteint 0.
+            </p>
             <button
               type="button"
-              class="w-full rounded-xl bg-indigo-600 text-white px-4 py-3 text-sm font-bold hover:bg-indigo-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
-              :disabled="transferring || selectedCartNids.length === 0"
+              class="inline-flex max-w-full rounded-lg bg-indigo-600 text-white px-3 py-2 text-xs sm:text-sm font-bold hover:bg-indigo-700 disabled:opacity-50 transition-colors items-center justify-center gap-2"
+              :disabled="splitting || transferring || selectedCartNids.length === 0"
               @click="transferSelectedToBoutique"
             >
               <i v-if="transferring" class="ri-loader-4-line animate-spin"></i>
@@ -521,19 +539,6 @@
             </button>
           </div>
 
-          <div
-            v-if="order.status !== 'annuler'"
-            class="mt-5 pt-4 border-t border-gray-100"
-          >
-            <button
-              type="button"
-              class="w-full rounded-xl border-2 border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-800 hover:bg-red-100 transition-colors disabled:opacity-50"
-              :disabled="saving"
-              @click="applyStatus('annuler')"
-            >
-              Annuler la commande
-            </button>
-          </div>
           </div>
 
           <p v-if="saving || savingCart != null || savingNotes || savingPrice" class="mt-3 text-xs text-gray-500 flex items-center gap-2">
@@ -549,16 +554,27 @@
             }}
           </p>
         </div>
-        <button
-          v-if="isAdmin"
-          type="button"
-          class="mt-4 w-full py-3 rounded-xl border border-red-300 text-red-700 font-semibold hover:bg-red-50 disabled:opacity-50 flex items-center justify-center gap-2"
-          :disabled="deletingOrder"
-          @click="deleteThisOrder"
-        >
-          <i :class="deletingOrder ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
-          {{ deletingOrder ? 'Suppression…' : 'Supprimer la commande' }}
-        </button>
+        <div v-if="order.status !== 'annuler' || isAdmin" class="mt-3 flex items-stretch gap-2">
+          <button
+            v-if="order.status !== 'annuler'"
+            type="button"
+            class="inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50 sm:text-sm"
+            :disabled="saving"
+            @click="applyStatus('annuler')"
+          >
+            Annuler la commande
+          </button>
+          <button
+            v-if="isAdmin"
+            type="button"
+            class="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-bold text-red-800 hover:bg-red-100 disabled:opacity-50 sm:text-sm"
+            :disabled="deletingOrder"
+            @click="deleteThisOrder"
+          >
+            <i :class="deletingOrder ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
+            {{ deletingOrder ? 'Suppression…' : 'Supprimer la commande' }}
+          </button>
+        </div>
       </template>
     </main>
 
@@ -670,6 +686,7 @@ import {
   updateOrderCommandeCartPrice,
   updateOrderCommandeCartQuantity,
   deleteOrderCommandeCartLine,
+  splitOrderCommandeCartLines,
   addOrderCommandeCartLine,
   getLists,
 } from '../../services/api';
@@ -857,6 +874,9 @@ const transferQuantities = reactive({});
 const transferring = ref(false);
 const transferError = ref('');
 const transferSuccess = ref('');
+const splitting = ref(false);
+const splitError = ref('');
+const newOrderNid = ref(null);
 
 const canTransferToBoutique = computed(() => {
   if (!order.value || order.value.status === 'annuler') return false;
@@ -935,6 +955,24 @@ function clearLineSelection() {
   selectedCartNids.value = [];
   for (const key of Object.keys(transferQuantities)) {
     delete transferQuantities[key];
+  }
+}
+
+async function createOrderFromSelection() {
+  if (splitting.value || transferring.value || !selectedCartNids.value.length) return;
+  const sourceNid = order.value.nid;
+  splitting.value = true;
+  splitError.value = '';
+  try {
+    const { data } = await splitOrderCommandeCartLines(sourceNid, selectedCartNids.value.map(Number));
+    if (order.value?.nid === sourceNid) {
+      await loadOrder();
+      newOrderNid.value = data.order_nid;
+    }
+  } catch (e) {
+    splitError.value = e.response?.data?.message || 'Impossible de créer la nouvelle commande.';
+  } finally {
+    splitting.value = false;
   }
 }
 
@@ -1680,6 +1718,8 @@ async function applyStatus(nextStatus) {
 watch(
   nid,
   () => {
+    newOrderNid.value = null;
+    splitError.value = '';
     loadOrder();
   },
   { immediate: true },

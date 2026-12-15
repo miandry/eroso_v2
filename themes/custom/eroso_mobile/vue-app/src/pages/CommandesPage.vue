@@ -284,6 +284,29 @@
             </div>
           </div>
 
+          <div v-if="canEditNotes" class="rounded-lg border border-violet-100 bg-violet-50 px-3 py-2">
+            <button v-if="!editingAvance" type="button" class="text-sm font-semibold text-violet-800"
+              :disabled="savingAvance" @click="startEditAvance">
+              {{ getOrderAvance(selectedOrder) > 0 ? "Modifier l’avance" : 'Ajouter une avance' }}
+            </button>
+            <form v-else class="space-y-2" @submit.prevent="saveAvance">
+              <label for="boutique-avance" class="block text-xs font-semibold text-violet-900">Avance totale (Ar)</label>
+              <input id="boutique-avance" v-model="avanceDraft" type="number" min="0" step="0.01"
+                inputmode="decimal" required :disabled="savingAvance"
+                class="w-36 max-w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm" />
+              <div class="flex flex-wrap gap-2">
+                <button type="submit" :disabled="savingAvance"
+                  class="rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+                  {{ savingAvance ? 'Enregistrement…' : 'Enregistrer' }}
+                </button>
+                <button type="button" :disabled="savingAvance" class="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold"
+                  @click="editingAvance = false">Annuler</button>
+              </div>
+              <p v-if="avanceError" role="alert" class="text-xs text-red-700">{{ avanceError }}</p>
+            </form>
+            <p v-if="avanceSaved" role="status" class="mt-1 text-xs text-green-700">Avance enregistrée en caisse.</p>
+          </div>
+
           <div>
             <div class="flex items-center justify-between gap-2 mb-1">
               <span class="text-xs font-semibold text-gray-500 uppercase">Notes</span>
@@ -418,6 +441,29 @@
       </div>
     </div>
 
+    <dialog ref="deleteDialog" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white p-4 shadow-xl backdrop:bg-black/50"
+      aria-labelledby="boutique-delete-title" @close="pendingDeletion = null">
+      <template v-if="pendingDeletion">
+        <h2 id="boutique-delete-title" class="text-base font-bold text-gray-900">{{ pendingDeletion.title }}</h2>
+        <p class="mt-2 text-sm text-gray-600">
+          {{ pendingDeletion.canRestore ? 'Voulez-vous remettre les quantités en stock ?' : 'Cette suppression ne modifiera pas le stock.' }}
+        </p>
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <form method="dialog">
+            <button autofocus type="submit" class="rounded-lg bg-gray-100 px-3 py-2 text-sm font-semibold">Annuler</button>
+          </form>
+          <button type="button" class="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-800"
+            @click="confirmDeletion(false)">
+            {{ pendingDeletion.canRestore ? 'Supprimer sans remettre en stock' : 'Supprimer définitivement' }}
+          </button>
+          <button v-if="pendingDeletion.canRestore" type="button"
+            class="rounded-lg bg-red-700 px-3 py-2 text-sm font-semibold text-white" @click="confirmDeletion(true)">
+            Supprimer et remettre en stock
+          </button>
+        </div>
+      </template>
+    </dialog>
+
     <!-- Edit cart item modal -->
     <div v-if="editingCart" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
       @click.self="closeCartEditModal">
@@ -481,7 +527,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useUIStore } from '../stores/useUIStore';
-import { getOrderLocalList, getOrderLocalStats, cancelOrderLocal, updateOrderLocalStatus, updateOrderLocalCartPrice, updateOrderLocalCartPurchasePrice, updateOrderLocalCartQuantity, updateOrderLocalTotal, deleteOrderLocalCartLine, getDetail, saveItem, deleteOrder as deleteOrderApi } from '../services/api';
+import { getOrderLocalList, getOrderLocalStats, cancelOrderLocal, updateOrderLocalStatus, updateOrderLocalCartPrice, updateOrderLocalCartPurchasePrice, updateOrderLocalCartQuantity, updateOrderLocalTotal, deleteOrderLocalCartLine, getDetail, saveItem, setOrderAvance, deleteOrder as deleteOrderApi } from '../services/api';
 import { useProductStore } from '../stores/useProductStore';
 import { proxyImage } from '../services/image';
 import { extractProductImageUrl } from './eroso_commande/orderCommandeShared';
@@ -540,6 +586,11 @@ const editingTotal = ref(false);
 const totalDraft = ref('');
 const savingTotal = ref(false);
 const totalError = ref('');
+const editingAvance = ref(false);
+const avanceDraft = ref('');
+const savingAvance = ref(false);
+const avanceError = ref('');
+const avanceSaved = ref(false);
 
 const currentPage = ref(0);
 const hasMore = ref(true);
@@ -1044,6 +1095,47 @@ const saveOrderNotes = async () => {
   }
 };
 
+function startEditAvance() {
+  avanceDraft.value = getOrderAvance(selectedOrder.value) || '';
+  avanceError.value = '';
+  avanceSaved.value = false;
+  editingAvance.value = true;
+}
+
+async function saveAvance() {
+  if (!canEditNotes.value || savingAvance.value) return;
+  const order = selectedOrder.value;
+  const avance = Number(avanceDraft.value);
+  const total = Number(readScalar(order.field_total)) || 0;
+  if (avanceDraft.value === '' || !Number.isFinite(avance) || avance < 0 || avance > total) {
+    avanceError.value = 'Saisissez une avance comprise entre 0 et le total de la commande.';
+    return;
+  }
+
+  savingAvance.value = true;
+  avanceError.value = '';
+  try {
+    const { data } = await setOrderAvance({ space: 'boutique', nid: order.nid, avance });
+    if (!data?.status || !data.order) throw new Error(data?.message || "Échec de l’enregistrement.");
+    const statusChanged = getStatus(order.field_status_local) !== data.order.status;
+    const changes = { field_avance: data.order.avance, field_status_local: data.order.status };
+    if (selectedOrder.value?.nid === order.nid) {
+      Object.assign(selectedOrder.value, changes);
+      editingAvance.value = false;
+      avanceSaved.value = true;
+    }
+    const listedOrder = orders.value.find((row) => row.nid === order.nid);
+    if (listedOrder) Object.assign(listedOrder, changes);
+    if (statusChanged) await fetchOrders(false);
+  } catch (e) {
+    if (selectedOrder.value?.nid === order.nid) {
+      avanceError.value = e.response?.data?.message || e.message;
+    }
+  } finally {
+    savingAvance.value = false;
+  }
+}
+
 const viewOrderDetails = (order) => {
   selectedOrder.value = order;
   resolveCartImagesFor(order);
@@ -1074,6 +1166,9 @@ watch(
     editingTotal.value = false;
     totalDraft.value = '';
     totalError.value = '';
+    editingAvance.value = false;
+    avanceError.value = '';
+    avanceSaved.value = false;
   },
 );
 
@@ -1199,15 +1294,35 @@ const saveCartDetails = async () => {
   }
 };
 
-const deleteCartLine = async (cart) => {
-  if (!canDeleteCartLine.value || !cart || !selectedOrder.value) return;
-  const cartNid = cart.nid ?? cart.id ?? cart.target_id;
-  const orderNid = selectedOrder.value.nid;
-  if (cartNid == null || orderNid == null) return;
+const deleteDialog = ref(null);
+const pendingDeletion = ref(null);
 
-  const label = cart.title || `Article #${cartNid}`;
-  const ok = window.confirm(`Supprimer « ${label} » de cette vente ? Le stock sera recrédité.`);
-  if (!ok) return;
+async function askDeletion(title, remove) {
+  const status = getStatus(selectedOrder.value.field_status_local);
+  pendingDeletion.value = { title, remove, canRestore: !['annuler', 'annule', 'demande_web'].includes(status) };
+  await nextTick();
+  deleteDialog.value.showModal();
+}
+
+function confirmDeletion(restoreStock) {
+  const deletion = pendingDeletion.value;
+  deleteDialog.value.close();
+  deletion.remove(restoreStock);
+}
+
+const deleteCartLine = (cart) => {
+  if (!canDeleteCartLine.value || !cart || !selectedOrder.value || deletingCartNid.value != null || deleting.value) return;
+  const cartNid = cart.nid ?? cart.id ?? cart.target_id;
+  if (cartNid == null) return;
+  askDeletion(`Supprimer « ${cart.title || `Article #${cartNid}`} » ?`, (restoreStock) => removeCartLine(cart, restoreStock));
+};
+
+const removeCartLine = async (cart, restoreStock) => {
+  if (!canDeleteCartLine.value || !cart || !selectedOrder.value) return;
+  const order = selectedOrder.value;
+  const cartNid = cart.nid ?? cart.id ?? cart.target_id;
+  const orderNid = order.nid;
+  if (cartNid == null || orderNid == null) return;
 
   deletingCartNid.value = cartNid;
   cartDeleteError.value = '';
@@ -1215,6 +1330,7 @@ const deleteCartLine = async (cart) => {
     const res = await deleteOrderLocalCartLine({
       order_nid: orderNid,
       cart_nid: cartNid,
+      restore_stock: restoreStock,
       token: localStorage.getItem('token') || '',
     });
     const data = res?.data;
@@ -1222,13 +1338,13 @@ const deleteCartLine = async (cart) => {
       throw new Error(data?.message || 'Échec de la suppression.');
     }
 
-    const remaining = getCarts(selectedOrder.value).filter((c) => {
+    const remaining = getCarts(order).filter((c) => {
       const id = c.nid ?? c.id ?? c.target_id;
       return String(id) !== String(cartNid);
     });
-    selectedOrder.value.field_carts = remaining;
+    order.field_carts = remaining;
     if (data.order_total != null) {
-      selectedOrder.value.field_total = Number(data.order_total);
+      order.field_total = Number(data.order_total);
     }
 
     const idx = orders.value.findIndex((o) => String(o.nid) === String(orderNid));
@@ -1236,7 +1352,7 @@ const deleteCartLine = async (cart) => {
       orders.value[idx] = {
         ...orders.value[idx],
         field_carts: remaining,
-        field_total: selectedOrder.value.field_total,
+        field_total: order.field_total,
       };
     }
 
@@ -1253,25 +1369,26 @@ const deleteCartLine = async (cart) => {
 };
 
 const deleting = ref(false);
-const deleteSelectedOrder = async () => {
-  if (!selectedOrder.value || deleting.value) return;
-  const status = getStatus(selectedOrder.value.field_status_local);
-  const stockNote = ['annuler', 'demande_web'].includes(status) ? '' : '\nLe stock des produits sera remis.';
-  if (!window.confirm(`Supprimer définitivement la vente #${selectedOrder.value.nid} ?${stockNote}\nCette action est irréversible.`)) return;
+const deleteSelectedOrder = () => {
+  if (!selectedOrder.value || deleting.value || deletingCartNid.value != null) return;
+  askDeletion(`Supprimer définitivement la vente #${selectedOrder.value.nid} ?`, removeSelectedOrder);
+};
+
+async function removeSelectedOrder(restoreStock) {
+  const nid = selectedOrder.value.nid;
   deleting.value = true;
   try {
-    const res = await deleteOrderApi({ space: 'boutique', nid: selectedOrder.value.nid });
+    const res = await deleteOrderApi({ space: 'boutique', nid, restore_stock: restoreStock });
     if (res?.data?.status !== true) throw new Error(res?.data?.message || 'Erreur lors de la suppression.');
-    const nid = selectedOrder.value.nid;
     orders.value = orders.value.filter((o) => o.nid != nid);
-    selectedOrder.value = null;
+    if (selectedOrder.value?.nid === nid) selectedOrder.value = null;
     await productStore.fetchProducts(false, {});
   } catch (e) {
     alert(e?.response?.data?.message || e?.message || 'Erreur lors de la suppression.');
   } finally {
     deleting.value = false;
   }
-};
+}
 
 const cancelOrder = async () => {
   if (!selectedOrder.value || cancelling.value) return;

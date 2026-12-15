@@ -146,7 +146,17 @@
                 </router-link>
               </template>
             </p>
-            <p v-if="row.note" class="text-xs text-gray-600 mt-1">{{ row.note }}</p>
+            <p v-if="row.order?.client_contact || row.order?.client_address" class="text-xs text-gray-600 mt-1 break-words">
+              <span v-if="row.order.client_contact" class="block">Téléphone · {{ row.order.client_contact }}</span>
+              <span v-if="row.order.client_address" class="block whitespace-pre-line">Adresse · {{ row.order.client_address }}</span>
+            </p>
+            <ul v-if="row.order?.products?.length" aria-label="Articles" class="text-xs text-gray-800 mt-1 list-disc list-inside break-words">
+              <li v-for="product in row.order.products" :key="product.nid">
+                {{ product.title }}<template v-if="product.quantity"> × {{ product.quantity }}</template>
+              </li>
+            </ul>
+            <p v-if="row.order?.notes" class="text-xs text-gray-600 mt-1 whitespace-pre-wrap break-words"><span class="font-semibold">Notes commande</span> · {{ row.order.notes }}</p>
+            <p v-if="row.note" class="text-xs text-gray-600 mt-1 whitespace-pre-wrap break-words"><span class="font-semibold">Note caisse</span> · {{ row.note }}</p>
             <div v-if="hasStatus" class="mt-2 flex flex-wrap items-center gap-1.5">
               <template v-if="confirmCancel === row.nid">
                 <span class="text-xs text-red-700">Retirer {{ formatPrice(row.montant) }} Ar de l'avance de la commande ?</span>
